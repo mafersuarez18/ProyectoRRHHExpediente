@@ -1,0 +1,159 @@
+"""Modelo de datos. Todas las tablas viven en la base local (SQLite o PostgreSQL)."""
+from datetime import date, datetime
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario: Mapped[str] = mapped_column(String(60), unique=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    rol: Mapped[str] = mapped_column(String(20), default="rrhh")  # admin | rrhh | consulta
+    password_hash: Mapped[str] = mapped_column(String(200))
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class Sesion(Base):
+    __tablename__ = "sesiones"
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"))
+    expira: Mapped[datetime] = mapped_column(DateTime)
+    usuario: Mapped[Usuario] = relationship()
+
+
+class TipoDocumento(Base):
+    """Catálogo configurable. Un tipo nuevo = una fila nueva (desde Configuración)."""
+    __tablename__ = "tipos_documento"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    corto: Mapped[str] = mapped_column(String(40))
+    icon: Mapped[str] = mapped_column(String(40), default="description")
+    # obligatorio | casado (solo si estado civil = casado) | por_hijo (uno por hijo) | opcional
+    regla: Mapped[str] = mapped_column(String(20), default="obligatorio")
+    paginas: Mapped[str] = mapped_column(String(10), default="1")  # "2" o "1–5"
+    palabras_clave: Mapped[list] = mapped_column(JSON, default=list)
+    campos: Mapped[list] = mapped_column(JSON, default=list)  # nombres de los datos a extraer
+    grupo: Mapped[str] = mapped_column(String(80), default="")
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    orden: Mapped[int] = mapped_column(Integer, default=100)
+
+
+class Empleado(Base):
+    __tablename__ = "empleados"
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)  # N° de empleado
+    nombre: Mapped[str] = mapped_column(String(160))
+    cedula: Mapped[str] = mapped_column(String(20), unique=True)
+    cargo: Mapped[str] = mapped_column(String(120), default="")
+    area: Mapped[str] = mapped_column(String(120), default="")
+    fecha_ingreso: Mapped[date | None] = mapped_column(Date, nullable=True)
+    estado_civil: Mapped[str] = mapped_column(String(20), default="Soltero(a)")
+    estado: Mapped[str] = mapped_column(String(20), default="Activo")  # Activo | Egresado
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    familiares: Mapped[list["Familiar"]] = relationship(back_populates="empleado", cascade="all, delete-orphan", order_by="Familiar.id")
+    documentos: Mapped[list["Documento"]] = relationship(back_populates="empleado", cascade="all, delete-orphan")
+
+
+class Familiar(Base):
+    __tablename__ = "familiares"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empleado_id: Mapped[str] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), index=True)
+    parentesco: Mapped[str] = mapped_column(String(20))  # conyuge | hijo
+    nombre: Mapped[str] = mapped_column(String(160))
+    cedula: Mapped[str] = mapped_column(String(20), default="")
+    fecha_nacimiento: Mapped[date | None] = mapped_column(Date, nullable=True)
+    empleado: Mapped[Empleado] = relationship(back_populates="familiares")
+
+
+class Carga(Base):
+    """Una carga = los 1–2 PDF escaneados del expediente de un empleado."""
+    __tablename__ = "cargas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empleado_id: Mapped[str] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), index=True)
+    estado: Mapped[str] = mapped_column(String(20), default="procesando")  # procesando | por_revisar | confirmada | error
+    archivos: Mapped[list] = mapped_column(JSON, default=list)  # [{nombre, ruta, paginas, bytes}]
+    paginas: Mapped[list] = mapped_column(JSON, default=list)  # [{n, archivo, indice, chars, ocr, tipo, conf}]
+    grupos: Mapped[list] = mapped_column(JSON, default=list)  # propuesta del clasificador
+    total_paginas: Mapped[int] = mapped_column(Integer, default=0)
+    procesadas: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    usuario: Mapped[str] = mapped_column(String(60), default="")
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class Documento(Base):
+    __tablename__ = "documentos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empleado_id: Mapped[str] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), index=True)
+    tipo_key: Mapped[str | None] = mapped_column(ForeignKey("tipos_documento.key"), nullable=True)
+    familiar_id: Mapped[int | None] = mapped_column(ForeignKey("familiares.id", ondelete="SET NULL"), nullable=True)
+    carga_id: Mapped[int | None] = mapped_column(ForeignKey("cargas.id", ondelete="SET NULL"), nullable=True)
+    estado: Mapped[str] = mapped_column(String(15), default="rev")  # ok | rev | reemplazado
+    motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)  # media | fecha | desconocido
+    detalle: Mapped[str] = mapped_column(Text, default="")
+    confianza: Mapped[int] = mapped_column(Integer, default=0)
+    datos: Mapped[dict] = mapped_column(JSON, default=dict)
+    archivo: Mapped[str | None] = mapped_column(String(400), nullable=True)  # ruta relativa a STORAGE_DIR
+    paginas: Mapped[int] = mapped_column(Integer, default=0)
+    origen: Mapped[str] = mapped_column(String(160), default="")  # p. ej. "PDF 1 · pág. 1–3"
+    validado_por: Mapped[str] = mapped_column(String(60), default="")
+    validado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    empleado: Mapped[Empleado] = relationship(back_populates="documentos")
+    tipo: Mapped[TipoDocumento | None] = relationship()
+    familiar: Mapped[Familiar | None] = relationship()
+
+
+class AnioBono(Base):
+    __tablename__ = "anios_bono"
+    anio: Mapped[int] = mapped_column(Integer, primary_key=True)
+    origen: Mapped[str] = mapped_column(String(40), default="Digital")  # Digital | Físico digitalizado | Físico pendiente | En curso
+    nota: Mapped[str] = mapped_column(Text, default="")
+
+
+class LoteBono(Base):
+    """Un PDF de bonos de un año (contiene a muchos empleados)."""
+    __tablename__ = "lotes_bono"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    anio: Mapped[int] = mapped_column(Integer, index=True)
+    tipo_bono: Mapped[str] = mapped_column(String(60))
+    nombre_archivo: Mapped[str] = mapped_column(String(200))
+    archivo: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    paginas: Mapped[int] = mapped_column(Integer, default=0)
+    procesadas: Mapped[int] = mapped_column(Integer, default=0)
+    estado: Mapped[str] = mapped_column(String(20), default="procesando")  # procesando | listo | error
+    error: Mapped[str] = mapped_column(Text, default="")
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class Bono(Base):
+    """Un registro de bono (una página de un lote) asignado o no a un empleado."""
+    __tablename__ = "bonos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes_bono.id", ondelete="CASCADE"), nullable=True)
+    anio: Mapped[int] = mapped_column(Integer, index=True)
+    tipo: Mapped[str] = mapped_column(String(60))
+    fecha: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pagina: Mapped[int] = mapped_column(Integer, default=0)
+    empleado_id: Mapped[str | None] = mapped_column(ForeignKey("empleados.id", ondelete="SET NULL"), nullable=True, index=True)
+    nombre_leido: Mapped[str] = mapped_column(String(160), default="")
+    cedula_leida: Mapped[str] = mapped_column(String(30), default="")
+    sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    coincidencia: Mapped[int] = mapped_column(Integer, default=0)
+    lote: Mapped[LoteBono | None] = relationship()
+
+
+class Actividad(Base):
+    __tablename__ = "actividad"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    usuario: Mapped[str] = mapped_column(String(60), default="")
+    accion: Mapped[str] = mapped_column(String(40))  # carga | validacion | bono | empleado | config
+    detalle: Mapped[str] = mapped_column(Text, default="")
+    empleado_id: Mapped[str | None] = mapped_column(String(20), nullable=True)

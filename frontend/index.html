@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Iniciar sesión · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+<style>
+  @keyframes drift { from { transform: translateY(0); } to { transform: translateY(-48px); } }
+  .grid-bg { background-image: linear-gradient(#262626 1px, transparent 1px), linear-gradient(90deg, #262626 1px, transparent 1px); background-size: 48px 48px; animation: drift 6s linear infinite; }
+  @keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+  .col { transform-origin: bottom; animation: rise 1.1s var(--ease) both; }
+</style>
+</head>
+<body data-shell="none" class="min-h-screen grid lg:grid-cols-2 bg-white">
+  <section class="relative hidden lg:flex flex-col justify-between bg-cg-100 text-white p-12 overflow-hidden">
+    <div class="absolute inset-0 grid-bg opacity-60"></div>
+    <div class="relative flex items-center gap-2 anim"><span class="ms text-ib-40">folder_managed</span><span class="font-semibold">Expedientes RRHH</span><span class="text-cg-60">|</span><span class="text-cg-30">IBM Venezuela</span></div>
+    <div class="relative">
+      <div class="flex items-end gap-2 h-40 mb-10" aria-hidden="true">
+        <div class="col w-10 bg-ib-60" style="height:45%;animation-delay:.1s"></div>
+        <div class="col w-10 bg-ib-40" style="height:70%;animation-delay:.2s"></div>
+        <div class="col w-10 bg-ib-60" style="height:55%;animation-delay:.3s"></div>
+        <div class="col w-10 bg-ib-20" style="height:90%;animation-delay:.4s"></div>
+        <div class="col w-10 bg-ib-60" style="height:76%;animation-delay:.5s"></div>
+        <div class="col w-10 bg-[#42be65]" style="height:100%;animation-delay:.6s"></div>
+      </div>
+      <h1 class="text-5xl font-light leading-tight tracking-tight anim">Todos los expedientes.<br/><span class="text-ib-40">Un solo lugar.</span></h1>
+      <p class="mt-4 text-cg-30 max-w-md anim">Digitalización, clasificación y consulta de los expedientes del personal, con indicadores de documentos faltantes y de cobertura del seguro.</p>
+    </div>
+    <div class="relative inline-flex items-center gap-2 text-[#42be65] text-sm anim"><span class="ms">lock</span>Datos almacenados localmente en un servidor interno. Sin servicios en la nube.</div>
+  </section>
+
+  <section class="flex items-center justify-center p-8">
+    <form id="login" class="w-full max-w-sm">
+      <div class="lg:hidden flex items-center gap-2 mb-10"><span class="ms text-ib-60">folder_managed</span><span class="font-semibold">Expedientes RRHH</span></div>
+      <h2 class="text-3xl font-light anim">Iniciar sesión</h2>
+      <p class="text-sm text-cg-70 mt-1 mb-8 anim">Acceso restringido al personal de Recursos Humanos.</p>
+      <label class="block text-xs text-cg-70 mb-1 anim">Usuario</label>
+      <input name="usuario" autocomplete="username" class="w-full h-11 px-3 bg-cg-10 border-b border-cg-50 mb-5 anim" required autofocus/>
+      <label class="block text-xs text-cg-70 mb-1 anim">Contraseña</label>
+      <input name="password" type="password" autocomplete="current-password" class="w-full h-11 px-3 bg-cg-10 border-b border-cg-50 mb-3 anim" required/>
+      <p id="err" class="text-xs text-er-tx h-5 mb-3" role="alert"></p>
+      <button id="go" class="w-full h-12 bg-ib-60 hover:bg-ib-hover text-white flex items-center justify-between px-4 transition-colors anim"><span>Ingresar</span><span class="ms">arrow_forward</span></button>
+      <p class="text-[11px] text-cg-60 mt-6 anim">¿Olvidó su contraseña? Solicítela al administrador del sistema.</p>
+    </form>
+  </section>
+
+<script src="assets/shell.js"></script>
+<script>
+  const f = document.getElementById('login');
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const go = document.getElementById('go'), err = document.getElementById('err');
+    go.disabled = true; err.textContent = '';
+    try {
+      const r = await App.api('/api/auth/login', { body: { usuario: f.usuario.value, password: f.password.value }, quiet: true });
+      App.setToken(r.token);
+      location.href = 'inicio.html';
+    } catch (ex) { err.textContent = ex.status === 401 ? 'Usuario o contraseña incorrectos.' : ex.message; go.disabled = false; f.password.select(); }
+  });
+</script>
+</body>
+</html>

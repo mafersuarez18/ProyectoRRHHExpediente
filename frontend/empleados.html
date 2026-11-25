@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Empleados · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="empleados">
+<main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
+
+  <section class="bg-white p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4 anim">
+    <div>
+      <h1 class="text-3xl font-light tracking-tight">Empleados</h1>
+      <p class="text-sm text-cg-70 mt-1">Directorio del personal y estado de su expediente.</p>
+    </div>
+    <div class="flex gap-2 flex-wrap">
+      <button id="btn-imp" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">upload</span>Importar desde Excel</button>
+      <button id="btn-exp" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">download</span>Exportar a Excel</button>
+      <button id="btn-new" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-3 transition-colors"><span class="ms text-[18px]">person_add</span>Registrar empleado</button>
+    </div>
+  </section>
+
+  <section class="bg-white p-4 anim">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
+      <div class="xl:col-span-2"><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Buscar</label>
+        <div class="relative"><span class="ms absolute left-2.5 top-2.5 text-cg-50 text-[18px]">search</span><input id="q" class="w-full h-10 pl-9 pr-3 bg-cg-10 text-sm" placeholder="Nombre, cédula o N° de empleado"/></div></div>
+      <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Estado</label>
+        <select id="f-estado" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option>Activo</option><option>Egresado</option></select></div>
+      <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Expediente</label>
+        <select id="f-comp" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="completo">Completo (100%)</option><option value="faltan">Con documentos faltantes</option><option value="rev">Con pendientes de revisión</option></select></div>
+      <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Estado civil</label>
+        <select id="f-civil" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="casad">Casado(a)</option><option value="solter">Soltero(a)</option><option value="divorciad">Divorciado(a)</option></select></div>
+      <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Hijos</label>
+        <select id="f-hijos" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="con">Con hijos</option><option value="sin">Sin hijos</option><option value="menor">Con hijos menores de 21</option><option value="mayor">Con hijos de 21 o más</option><option value="pronto">Hijo cumple 21 en ≤ 90 días</option></select></div>
+    </div>
+  </section>
+
+  <section class="bg-white anim">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm min-w-[1100px]">
+        <thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider text-cg-100 h-10">
+          <th class="px-4">Empleado</th><th class="px-4">Cédula</th><th class="px-4">N° empleado</th><th class="px-4">Ingreso</th><th class="px-4 w-[260px]">Expediente</th><th class="px-4">Hijos</th><th class="px-4">Estado</th><th class="px-4 text-right">Acción</th>
+        </tr></thead>
+        <tbody id="tb" class="divide-y divide-cg-20"></tbody>
+      </table>
+    </div>
+    <div class="flex items-center justify-between px-4 py-3 bg-cg-10 text-xs text-cg-70">
+      <span id="count"></span>
+      <div class="flex items-center gap-1 mono"><button class="w-8 h-8 bg-white text-cg-50" disabled><span class="ms text-[18px]">chevron_left</span></button><button class="w-8 h-8 bg-ib-60 text-white">1</button><button class="w-8 h-8 bg-white hover:bg-cg-20">2</button><button class="w-8 h-8 bg-white hover:bg-cg-20">3</button><span class="px-1">…</span><button class="w-8 h-8 bg-white hover:bg-cg-20">21</button><button class="w-8 h-8 bg-white hover:bg-cg-20"><span class="ms text-[18px]">chevron_right</span></button></div>
+    </div>
+  </section>
+</div></main>
+
+<script src="assets/shell.js"></script>
+<script>
+App.ready(async D => {
+  const tb = document.getElementById('tb');
+  const $ = id => document.getElementById(id);
+  const esc = App.esc;
+  $('q').value = App.qs('q') || '';
+
+  const row = e => {
+    const s = App.stats(e), c = App.pctColor(s.pct);
+    const note = s.faltan.length ? `<span class="text-er-tx flex items-center gap-1"><span class="ms text-[13px]">cancel</span>Falta: ${s.faltan.map(f => f.hijo_id != null ? 'partida de hijo' : (App.tipo(f.key) || {}).corto).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span>`
+      : s.rev.length ? `<span class="text-wr-tx flex items-center gap-1"><span class="ms text-[13px]">schedule</span>${s.rev.length} por revisar</span>` : '<span class="text-ok-tx flex items-center gap-1"><span class="ms text-[13px]">check_circle</span>Expediente completo</span>';
+    const kidState = e.hijos.map(h => App.kidState(h.nac));
+    const kidTag = kidState.includes('pronto') ? '<span class="px-1.5 py-0.5 bg-wr-bg text-wr-tx text-[10px] font-bold">Cumple 21 pronto</span>' : kidState.includes('mayor') ? '<span class="px-1.5 py-0.5 bg-cg-20 text-cg-70 text-[10px] font-bold">Hijo ≥ 21</span>' : '';
+    const id = encodeURIComponent(e.id);
+    return `<tr class="hover:bg-cg-10 transition-colors cursor-pointer group anim" data-id="${esc(e.id)}">
+      <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-9 h-9 ${e.estado === 'Activo' ? 'bg-ib-10 text-ib-70' : 'bg-cg-20 text-cg-60'} flex items-center justify-center text-xs font-bold shrink-0">${App.initials(e.nombre)}</div><div class="min-w-0"><div class="font-medium truncate group-hover:text-ib-60 transition-colors">${esc(e.nombre)}</div><div class="text-xs text-cg-60 truncate">${esc(e.cargo)}${e.area ? ' · ' + esc(e.area) : ''}</div></div></div></td>
+      <td class="px-4 py-3"><span class="mono text-xs bg-cg-10 px-2 py-0.5">${esc(e.ci)}</span></td>
+      <td class="px-4 py-3"><span class="mono text-xs text-ib-70 bg-ib-10 px-2 py-0.5 font-semibold">${esc(e.id)}</span></td>
+      <td class="px-4 py-3"><div class="mono text-xs">${App.fmt(e.ingreso)}</div><div class="text-[11px] text-cg-60">${App.antig(e.ingreso)}</div></td>
+      <td class="px-4 py-3"><div class="flex items-center justify-between text-xs mb-1"><span class="font-semibold" style="color:${c === '#f1c21b' ? '#8a6100' : c}">${s.pct}%</span><span class="mono text-cg-60">${s.ok}/${s.total} documentos</span></div><div class="h-1.5 bg-cg-10"><div class="bar h-full" style="background:${c}" data-w="${s.pct}"></div></div><div class="text-[11px] mt-1 truncate">${note}</div></td>
+      <td class="px-4 py-3"><div class="flex items-center gap-1.5"><span class="ms text-[16px] text-cg-50">family_restroom</span>${e.hijos.length}</div>${kidTag}</td>
+      <td class="px-4 py-3">${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-semibold">Egresado</span>'}</td>
+      <td class="px-4 py-3 text-right"><a href="expediente.html?id=${id}" class="inline-flex items-center gap-1 h-8 px-3 bg-cg-10 group-hover:bg-ib-60 group-hover:text-white text-xs font-medium transition-colors">Expediente<span class="ms text-[15px]">arrow_forward</span></a></td></tr>`;
+  };
+
+  const render = () => {
+    const q = $('q').value.trim().toLowerCase(), fe = $('f-estado').value, fc = $('f-comp').value, fv = $('f-civil').value, fh = $('f-hijos').value;
+    const list = D.empleados.filter(e => {
+      const s = App.stats(e), ks = e.hijos.map(h => App.kidState(h.nac));
+      if (q && !(e.nombre + ' ' + e.ci + ' ' + e.ci.replace(/\D/g, '') + ' ' + e.id).toLowerCase().includes(q)) return false;
+      if (fe && e.estado !== fe) return false;
+      if (fc === 'completo' && s.pct < 100) return false;
+      if (fc === 'faltan' && !s.faltan.length) return false;
+      if (fc === 'rev' && !s.rev.length) return false;
+      if (fv && !e.civil.toLowerCase().startsWith(fv)) return false;
+      if (fh === 'con' && !e.hijos.length) return false;
+      if (fh === 'sin' && e.hijos.length) return false;
+      if (fh === 'menor' && !ks.some(k => k === 'menor' || k === 'pronto')) return false;
+      if (fh === 'mayor' && !ks.includes('mayor')) return false;
+      if (fh === 'pronto' && !ks.includes('pronto')) return false;
+      return true;
+    });
+    tb.innerHTML = list.map(row).join('') || `<tr><td colspan="8" class="py-16 text-center text-cg-60"><span class="ms text-[40px] block mb-2">person_search</span>${D.empleados.length ? 'No hay empleados que coincidan con la búsqueda.' : 'Todavía no hay empleados. Impórtelos desde Excel o regístrelos.'}</td></tr>`;
+    $('count').innerHTML = `Mostrando <strong>${list.length}</strong> de <strong>${D.empleados.length}</strong> empleados`;
+    App.animate(tb);
+  };
+
+  render();
+  ['q', 'f-estado', 'f-comp', 'f-civil', 'f-hijos'].forEach(id => $(id).addEventListener('input', render));
+  tb.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) location.href = 'expediente.html?id=' + encodeURIComponent(tr.dataset.id); });
+
+  $('btn-exp').onclick = () => App.download('/api/empleados/exportar.xlsx', 'empleados.xlsx');
+
+  if (!App.puedeEditar()) { $('btn-imp').hidden = true; $('btn-new').hidden = true; }
+
+  $('btn-imp').onclick = () => {
+    const ov = App.drawer('Importar maestro de empleados', `
+      <p class="text-sm text-cg-70 mb-4">Carga el listado de empleados desde un Excel. Así no hay que registrarlos a mano y los documentos se asocian a empleados que ya existen.</p>
+      <label id="imp-drop" class="block border-2 border-dashed border-ib-60 p-8 text-center cursor-pointer hover:bg-ib-10 transition-colors"><span class="ms text-ib-60 text-[36px]">table_view</span><div class="font-medium mt-2" id="imp-name">Haz clic o arrastra aquí el archivo .xlsx</div><div class="text-xs text-cg-60 mt-1">Columnas: N° empleado, Nombre, Cédula, Cargo, Área, Fecha de ingreso, Estado civil, Estado</div><input id="imp-file" type="file" class="hidden" accept=".xlsx"/></label>
+      <button id="imp-tpl" class="mt-3 text-sm text-ib-60 hover:underline flex items-center gap-1"><span class="ms text-[16px]">download</span>Descargar plantilla</button>
+      <div class="mt-4 bg-cg-10 p-3 text-xs text-cg-70 flex gap-2"><span class="ms text-[18px] text-ib-60">info</span>Si un empleado ya existe (mismo N° de empleado), solo se actualizan sus datos.</div>
+      <div id="imp-res" class="mt-4"></div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cerrar</button><button id="imp-ok" class="h-10 px-5 bg-ib-60 text-white text-sm disabled:opacity-40" disabled>Importar</button>`);
+    const inp = ov.querySelector('#imp-file'), okb = ov.querySelector('#imp-ok'), drop = ov.querySelector('#imp-drop');
+    let file = null;
+    const pick = f => { file = f; ov.querySelector('#imp-name').textContent = f ? f.name : ''; okb.disabled = !f; };
+    inp.onchange = () => pick(inp.files[0]);
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('bg-ib-10'); });
+    drop.addEventListener('drop', e => { e.preventDefault(); pick(e.dataTransfer.files[0]); });
+    ov.querySelector('#imp-tpl').onclick = () => App.download('/api/empleados/plantilla.xlsx');
+    okb.onclick = async () => {
+      okb.disabled = true; okb.textContent = 'Importando…';
+      const fd = new FormData(); fd.append('archivo', file);
+      try {
+        const r = await App.api('/api/empleados/importar', { form: fd });
+        ov.querySelector('#imp-res').innerHTML = `<div class="bg-ok-bg text-ok-tx p-3 text-sm"><strong>${r.nuevos}</strong> nuevos · <strong>${r.actualizados}</strong> actualizados</div>${r.errores.length ? `<div class="bg-er-bg text-er-tx p-3 text-xs mt-2 max-h-48 overflow-auto">${r.errores.map(esc).join('<br/>')}</div>` : ''}`;
+        App.toast('Importación completada', 'ok', `${r.nuevos} nuevos · ${r.actualizados} actualizados`);
+        await App.reload(); D = window.DATA; render();
+      } catch (e) { /* toast ya mostrado */ }
+      okb.textContent = 'Importar'; okb.disabled = false;
+    };
+  };
+
+  $('btn-new').onclick = () => {
+    const f = (n, l, ph, t = 'text', req = false) => `<div><label class="block text-xs text-cg-70 mb-1">${l}${req ? ' *' : ''}</label><input name="${n}" type="${t}" ${req ? 'required' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="${ph}"/></div>`;
+    const ov = App.drawer('Registrar empleado', `<form id="nf" class="grid grid-cols-2 gap-4">
+      <div class="col-span-2">${f('nombre', 'Nombre completo', 'Ej. Ana María López Pérez', 'text', true)}</div>${f('cedula', 'Cédula', 'V-00.000.000', 'text', true)}${f('id', 'N° de empleado', 'IBM-0000', 'text', true)}
+      ${f('cargo', 'Cargo', 'Ej. Consultor')}${f('area', 'Área', 'Ej. IBM Consulting')}${f('fecha_ingreso', 'Fecha de ingreso', '', 'date')}
+      <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"><option>Soltero(a)</option><option>Casado(a)</option><option>Divorciado(a)</option><option>Viudo(a)</option></select></div></form>
+      <div class="mt-5 bg-ib-10 p-3 text-xs text-ib-80 flex gap-2"><span class="ms text-[18px]">info</span>Los hijos y el cónyuge se registran automáticamente al cargar sus partidas y el acta de matrimonio (o a mano desde la pestaña Familia).</div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="new-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar y adjuntar documentos</button>`);
+    ov.querySelector('#new-ok').onclick = async () => {
+      const fm = ov.querySelector('#nf');
+      if (!fm.reportValidity()) return;
+      const body = Object.fromEntries(new FormData(fm));
+      if (!body.fecha_ingreso) delete body.fecha_ingreso;
+      try {
+        const e = await App.api('/api/empleados', { body });
+        App.closeDrawer(); App.toast('Empleado registrado', 'ok', 'Ahora puedes adjuntar su expediente escaneado.');
+        setTimeout(() => location.href = 'adjuntar.html?id=' + encodeURIComponent(e.id), 700);
+      } catch (e) { /* toast ya mostrado */ }
+    };
+  };
+});
+</script>
+</body>
+</html>

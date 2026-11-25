@@ -1,0 +1,12 @@
+# Datos reales: NUNCA subir a un repositorio
+backend/.env
+backend/data/
+backend/storage/
+*.db
+
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/tools/crear_bd.sql

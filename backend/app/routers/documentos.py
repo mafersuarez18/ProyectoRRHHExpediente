@@ -1,0 +1,244 @@
+"""Documentos ya separados, carga de PDF de expediente y bandeja de revisión."""
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..config import MAX_PDFS_POR_CARGA, STORAGE_DIR
+from ..db import get_db
+from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento, Usuario
+from ..security import puede_editar, registrar, usuario_actual
+from ..services import cargas as svc
+from ..services import pdf
+from ..services.completitud import documento_dict
+
+router = APIRouter(prefix="/api", tags=["documentos"])
+MAX_MB = 150
+
+
+# ---------------- Documentos ----------------
+
+def _doc(db: Session, doc_id: int) -> Documento:
+    d = db.get(Documento, doc_id)
+    if not d:
+        raise HTTPException(404, "Documento no encontrado")
+    return d
+
+
+@router.get("/documentos/{doc_id}")
+def obtener_documento(doc_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    return documento_dict(_doc(db, doc_id))
+
+
+@router.get("/documentos/{doc_id}/pdf")
+def pdf_documento(doc_id: int, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    d = _doc(db, doc_id)
+    if not d.archivo or not (STORAGE_DIR / d.archivo).exists():
+        raise HTTPException(404, "Este documento no tiene archivo digital")
+    registrar(db, u.usuario, "consulta", f"Abrió {d.tipo.nombre if d.tipo else 'documento'} #{d.id}", d.empleado_id)
+    db.commit()
+    return FileResponse(STORAGE_DIR / d.archivo, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{d.empleado_id}_{d.tipo_key or "doc"}_{d.id}.pdf"'})
+
+
+@router.get("/documentos/{doc_id}/pagina/{n}.png")
+def png_documento(doc_id: int, n: int, ancho: int = 900, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    d = _doc(db, doc_id)
+    if not d.archivo:
+        raise HTTPException(404, "Este documento no tiene archivo digital")
+    return Response(pdf.render_png(STORAGE_DIR / d.archivo, n - 1, min(ancho, 1600)), media_type="image/png")
+
+
+class Validacion(BaseModel):
+    tipo: str | None = None
+    datos: dict | None = None
+    familiar_id: int | None = None
+    fecha_nacimiento: str | None = None  # dd/mm/aaaa, para partidas de nacimiento
+
+
+@router.post("/documentos/{doc_id}/validar")
+def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    d = _doc(db, doc_id)
+    if body.tipo:
+        if not db.get(TipoDocumento, body.tipo):
+            raise HTTPException(400, "Tipo de documento no válido")
+        d.tipo_key = body.tipo
+    if not d.tipo_key:
+        raise HTTPException(400, "Elija el tipo de documento antes de confirmar")
+    if body.datos is not None:
+        d.datos = body.datos
+    if body.familiar_id is not None:
+        d.familiar_id = body.familiar_id
+    if body.fecha_nacimiento:
+        nac = svc._fecha_iso(body.fecha_nacimiento)
+        if not nac:
+            raise HTTPException(400, "Fecha de nacimiento no válida (use dd/mm/aaaa)")
+        if d.familiar_id:
+            db.get(Familiar, d.familiar_id).fecha_nacimiento = nac
+        d.datos = {**(d.datos or {}), "Fecha de nacimiento": body.fecha_nacimiento}
+    d.estado, d.motivo, d.validado_por, d.validado_en = "ok", None, u.usuario, datetime.now()
+    db.flush()
+    registrar(db, u.usuario, "validacion", f"Validó {db.get(TipoDocumento, d.tipo_key).nombre}", d.empleado_id)
+    db.commit()
+    return documento_dict(d)
+
+
+@router.delete("/documentos/{doc_id}")
+def descartar(doc_id: int, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    d = _doc(db, doc_id)
+    if d.archivo:
+        destino = STORAGE_DIR / "descartados" / Path(d.archivo).name
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        if (STORAGE_DIR / d.archivo).exists():
+            shutil.move(str(STORAGE_DIR / d.archivo), destino)  # nunca se borra un escaneo sin dejar copia
+    registrar(db, u.usuario, "validacion", f"Descartó documento #{d.id} ({d.origen})", d.empleado_id)
+    db.delete(d)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/bandeja")
+def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    items = []
+    for c in db.query(Carga).filter(Carga.estado == "por_revisar").order_by(Carga.creado):
+        items.append({"id": f"c{c.id}", "carga": c.id, "emp": c.empleado_id, "doc": f"Carga sin revisar · {c.total_paginas} páginas",
+                      "motivo": "carga", "conf": 0, "detalle": "Se procesó pero nadie ha revisado la clasificación.", "tipo": None})
+    for d in db.query(Documento).filter(Documento.estado == "rev").order_by(Documento.creado):
+        items.append({"id": f"d{d.id}", "documento": d.id, "emp": d.empleado_id,
+                      "doc": d.tipo.nombre if d.tipo else f"Página no reconocida · {d.origen}",
+                      "motivo": d.motivo or "media", "conf": d.confianza, "detalle": d.detalle, "tipo": d.tipo_key,
+                      "familiar_id": d.familiar_id, "familiar": d.familiar.nombre if d.familiar else None,
+                      "tiene_archivo": bool(d.archivo), "datos": d.datos or {}})
+    return items
+
+
+# ---------------- Cargas (PDF escaneados de un expediente) ----------------
+
+def carga_dict(c: Carga, con_texto: bool = False) -> dict:
+    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k != "texto"} for p in c.paginas]
+    return {"id": c.id, "empleado_id": c.empleado_id, "estado": c.estado, "archivos": [{k: a[k] for k in ("nombre", "paginas", "bytes")} for a in c.archivos],
+            "paginas": paginas, "grupos": c.grupos, "total_paginas": c.total_paginas, "procesadas": c.procesadas,
+            "error": c.error, "ocr": pdf.ocr_disponible(), "creado": c.creado.isoformat() if c.creado else None}
+
+
+@router.post("/cargas", status_code=201)
+async def crear_carga(background: BackgroundTasks, empleado_id: str = Form(...), archivos: list[UploadFile] = File(...),
+                      db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    if not db.get(Empleado, empleado_id):
+        raise HTTPException(404, "Empleado no encontrado")
+    if not 1 <= len(archivos) <= MAX_PDFS_POR_CARGA:
+        raise HTTPException(400, f"Suba entre 1 y {MAX_PDFS_POR_CARGA} PDF por expediente")
+    carga = Carga(empleado_id=empleado_id, usuario=u.usuario)
+    db.add(carga)
+    db.flush()
+    carpeta = Path("cargas") / f"{carga.id:06d}"
+    (STORAGE_DIR / carpeta).mkdir(parents=True, exist_ok=True)
+    info = []
+    for i, a in enumerate(archivos, 1):
+        contenido = await a.read()
+        if not contenido.startswith(b"%PDF"):
+            db.rollback()
+            raise HTTPException(400, f"«{a.filename}» no es un PDF")
+        if len(contenido) > MAX_MB * 1024 * 1024:
+            db.rollback()
+            raise HTTPException(400, f"«{a.filename}» supera {MAX_MB} MB")
+        ruta = carpeta / f"PDF{i}.pdf"
+        (STORAGE_DIR / ruta).write_bytes(contenido)
+        try:
+            n = pdf.contar_paginas(STORAGE_DIR / ruta)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            raise HTTPException(400, f"«{a.filename}» está dañado o protegido con clave")
+        info.append({"nombre": a.filename, "ruta": ruta.as_posix(), "paginas": n, "bytes": len(contenido)})
+    carga.archivos, carga.total_paginas = info, sum(x["paginas"] for x in info)
+    registrar(db, u.usuario, "carga", f"Subió {len(info)} PDF ({carga.total_paginas} páginas)", empleado_id)
+    db.commit()
+    background.add_task(svc.procesar_carga, carga.id)
+    return carga_dict(carga)
+
+
+@router.get("/cargas")
+def listar_cargas(empleado_id: str | None = None, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    q = db.query(Carga)
+    if empleado_id:
+        q = q.filter(Carga.empleado_id == empleado_id)
+    return [carga_dict(c) for c in q.order_by(Carga.creado.desc()).limit(50)]
+
+
+def _carga(db: Session, carga_id: int) -> Carga:
+    c = db.get(Carga, carga_id)
+    if not c:
+        raise HTTPException(404, "Carga no encontrada")
+    return c
+
+
+@router.get("/cargas/{carga_id}")
+def obtener_carga(carga_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    return carga_dict(_carga(db, carga_id))
+
+
+@router.get("/cargas/{carga_id}/pagina/{n}.png")
+def png_carga(carga_id: int, n: int, ancho: int = 900, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    c = _carga(db, carga_id)
+    ref = None
+    if c.paginas and 1 <= n <= len(c.paginas):
+        ref = (c.archivos[c.paginas[n - 1]["archivo"]]["ruta"], c.paginas[n - 1]["indice"])
+    else:  # aún procesando: calcular a partir de los archivos
+        base = 0
+        for a in c.archivos:
+            if n <= base + a["paginas"]:
+                ref = (a["ruta"], n - base - 1)
+                break
+            base += a["paginas"]
+    if not ref:
+        raise HTTPException(404, "Página inexistente")
+    cache = STORAGE_DIR / "cache" / f"carga{c.id}_{n}_{ancho}.png"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(pdf.render_png(STORAGE_DIR / ref[0], ref[1], min(ancho, 1600)))
+    return FileResponse(cache, media_type="image/png")
+
+
+class GrupoIn(BaseModel):
+    tipo: str | None = None
+    pages: list[int]
+    fields: list[list[str]] = []
+    conf: int = 0
+    nota: str = ""
+    familiar_id: int | None = None
+    confirmado: bool = False
+    descartar: bool = False
+
+
+class Confirmacion(BaseModel):
+    grupos: list[GrupoIn]
+
+
+@router.post("/cargas/{carga_id}/confirmar")
+def confirmar_carga(carga_id: int, body: Confirmacion, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    c = _carga(db, carga_id)
+    if c.estado != "por_revisar":
+        raise HTTPException(409, f"La carga está en estado «{c.estado}»")
+    usadas = [p for g in body.grupos for p in g.pages]
+    if sorted(usadas) != list(range(1, c.total_paginas + 1)):
+        raise HTTPException(400, "Cada página debe pertenecer exactamente a un documento")
+    res = svc.confirmar(db, c, [g.model_dump() for g in body.grupos], u.usuario)
+    registrar(db, u.usuario, "validacion", f"Revisó carga #{c.id}: {res['creados']} documentos guardados, {res['pendientes']} a bandeja", c.empleado_id)
+    db.commit()
+    return res
+
+
+@router.delete("/cargas/{carga_id}")
+def cancelar_carga(carga_id: int, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    c = _carga(db, carga_id)
+    if c.estado == "confirmada":
+        raise HTTPException(409, "No se puede cancelar una carga ya confirmada")
+    shutil.rmtree(STORAGE_DIR / "cargas" / f"{c.id:06d}", ignore_errors=True)
+    registrar(db, u.usuario, "carga", f"Canceló la carga #{c.id}", c.empleado_id)
+    db.delete(c)
+    db.commit()
+    return {"ok": True}

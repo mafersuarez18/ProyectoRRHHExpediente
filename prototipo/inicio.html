@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Inicio · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="inicio">
+<main id="main"><div class="p-6 space-y-6 max-w-[1600px]">
+
+  <section class="bg-white p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 anim">
+    <div>
+      <div class="text-[11px] uppercase tracking-wider text-cg-60 mb-1" id="fecha"></div>
+      <h1 class="text-3xl font-light tracking-tight" id="saludo"></h1>
+      <p class="text-sm text-cg-70 mt-1">Resumen del estado de los expedientes del personal.</p>
+    </div>
+    <div class="flex gap-2 flex-wrap">
+      <a href="bonos.html" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">payments</span>Cargar bonos</a>
+      <button id="btn-adj" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-3 transition-colors group"><span class="ms text-[20px] transition-transform group-hover:rotate-90">add</span>Adjuntar documentos</button>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" id="kpis"></section>
+
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+    <div class="xl:col-span-7 bg-white p-6 anim">
+      <div class="flex items-start justify-between mb-5 gap-4">
+        <div><h2 class="font-semibold">Documentos faltantes por tipo</h2><p class="text-xs text-cg-70 mt-0.5">Cantidad de expedientes a los que les falta cada documento. Haz clic para ver el detalle.</p></div>
+        <a href="faltantes.html" class="text-sm text-ib-60 hover:underline flex items-center gap-1 shrink-0">Ver matriz<span class="ms text-[16px]">arrow_forward</span></a>
+      </div>
+      <div class="space-y-4" id="bars"></div>
+    </div>
+    <div class="xl:col-span-5 bg-white p-6 anim">
+      <div class="flex items-start justify-between mb-4 gap-4">
+        <div><h2 class="font-semibold flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-er pulse-er"></span>Próximos a cumplir 21 años</h2><p class="text-xs text-cg-70 mt-0.5">Hijos que saldrían de la cobertura del seguro en los próximos 90 días.</p></div>
+        <a href="indicadores.html" class="text-sm text-ib-60 hover:underline flex items-center gap-1 shrink-0">Ver todos<span class="ms text-[16px]">arrow_forward</span></a>
+      </div>
+      <div id="proximos" class="divide-y divide-cg-20"></div>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+    <div class="xl:col-span-7 bg-white p-6 anim">
+      <div class="flex items-start justify-between mb-4"><div><h2 class="font-semibold">Digitalización de bonos</h2><p class="text-xs text-cg-70 mt-0.5">Porcentaje de registros asociados a un empleado, por año.</p></div><a href="bonos.html" class="text-sm text-ib-60 hover:underline flex items-center gap-1">Ir a bonos<span class="ms text-[16px]">arrow_forward</span></a></div>
+      <div class="flex items-end gap-3 h-44" id="bonos"></div>
+    </div>
+    <div class="xl:col-span-5 bg-white p-6 anim">
+      <h2 class="font-semibold mb-4">Actividad reciente</h2>
+      <ol class="relative pl-5 space-y-4 before:absolute before:left-1 before:top-1 before:bottom-1 before:w-px before:bg-cg-20" id="actividad"></ol>
+    </div>
+  </section>
+</div></main>
+
+<script src="assets/data.js"></script><script src="assets/shell.js"></script>
+<script>
+(function () {
+  const D = DATA;
+  document.getElementById('btn-adj').onclick = App.pickEmployee;
+  document.getElementById('saludo').textContent = `${App.saludo()}, ${D.usuario.nombre.split(' ')[0]}`;
+  document.getElementById('fecha').textContent = new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  const kids = D.empleados.flatMap(e => e.hijos.map(h => ({ e, h }))).filter(x => App.kidState(x.h.nac) === 'pronto').sort((a, b) => App.days21(a.h.nac) - App.days21(b.h.nac));
+  const pend = App.bandejaPend().length;
+  const kpi = (title, val, extra, icon, color, href, foot) => `<a href="${href}" class="lift anim bg-white p-5 relative overflow-hidden flex flex-col justify-between min-h-[150px]">
+      <div class="flex items-start justify-between gap-3"><div><div class="text-[11px] uppercase tracking-wider text-cg-70">${title}</div><div class="flex items-baseline gap-2 mt-1">${val}</div></div>${extra || `<div class="w-10 h-10 flex items-center justify-center" style="background:${color}1f;color:${color}"><span class="ms">${icon}</span></div>`}</div>
+      <div class="text-xs text-cg-70 mt-3">${foot}</div><div class="absolute bottom-0 inset-x-0 h-[3px]" style="background:${color}"></div></a>`;
+  document.getElementById('kpis').innerHTML =
+    kpi('Total de empleados', `<span class="text-[42px] font-light leading-none" data-count="${D.totalEmpleados}">0</span>`, '', 'badge', '#0f62fe', 'empleados.html', '<span class="text-ok-tx font-medium">236 activos</span> · 12 egresados') +
+    kpi('Expedientes completos', `<span class="text-[42px] font-light leading-none" data-count="76" data-suffix="%">0</span>`, App.ring(76, 52, 6, '#0f62fe', '', ''), '', '#0f62fe', 'faltantes.html', '<strong>188</strong> completos · <span class="text-er-tx font-medium">60 con faltantes</span>') +
+    kpi('Pendientes de revisión', `<span class="text-[42px] font-light leading-none" data-count="${pend}">0</span>`, '', 'fact_check', '#f1c21b', 'bandeja.html', 'Documentos que el sistema no pudo confirmar con seguridad') +
+    kpi('Cumplen 21 en 90 días', `<span class="text-[42px] font-light leading-none" data-count="${kids.length}">0</span>`, '', 'health_and_safety', '#da1e28', 'indicadores.html', kids.length ? `<span class="text-er-tx font-medium">El más próximo: en ${App.days21(kids[0].h.nac)} días</span>` : 'Sin alertas');
+
+  const F = [['rutagrama', 31, '#da1e28'], ['ivss', 22, '#f1c21b'], ['riesgo', 18, '#f1c21b'], ['hijos', 15, '#0f62fe'], ['vida', 11, '#0f62fe'], ['matrimonio', 9, '#8d8d8d'], ['contrato', 6, '#8d8d8d']];
+  document.getElementById('bars').innerHTML = F.map(([k, n, c]) => `<a href="faltantes.html?tipo=${k}" class="block group">
+      <div class="flex items-center justify-between text-sm mb-1"><span class="flex items-center gap-2 group-hover:text-ib-60"><span class="ms text-[18px] text-cg-60">${App.tipo(k).icon}</span>${App.tipo(k).nombre}</span><span class="mono text-xs"><strong>${n}</strong> <span class="text-cg-60">(${(n / 60 * 100).toFixed(0)}%)</span></span></div>
+      <div class="h-2.5 bg-cg-10"><div class="bar h-full" style="background:${c}" data-w="${n / 60 * 100}"></div></div></a>`).join('');
+
+  document.getElementById('proximos').innerHTML = kids.map(({ e, h }) => { const d = App.days21(h.nac); return `<a href="expediente.html?id=${e.id}&tab=familia" class="flex items-center gap-3 py-3 hover:bg-cg-10 -mx-2 px-2 transition-colors anim">
+      <div class="w-12 text-center shrink-0"><div class="text-xl font-light ${d <= 30 ? 'text-er-tx' : 'text-wr-tx'}">${d}</div><div class="text-[10px] uppercase text-cg-60">días</div></div>
+      <div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${h.nombre}</div><div class="text-xs text-cg-70 truncate">Hijo(a) de ${e.nombre}</div></div>
+      <div class="text-right shrink-0"><div class="mono text-xs">${App.fmtD(App.d21(h.nac))}</div><div class="text-[11px] text-cg-60">cumple 21</div></div></a>`; }).join('') || '<p class="text-sm text-cg-60 py-6 text-center">Sin alertas en los próximos 90 días.</p>';
+
+  document.getElementById('bonos').innerHTML = D.bonosAnios.map(b => { const p = b.registros ? Math.round(b.asignados / b.registros * 100) : 0; return `<a href="bonos.html" class="flex-1 flex flex-col items-center gap-1 h-full justify-end group" title="${b.anio}: ${b.origen}">
+      <span class="mono text-[11px] ${p ? '' : 'text-er-tx'}">${p ? p + '%' : 'Físico'}</span>
+      <div class="w-full bg-cg-10 flex-1 flex items-end"><div class="w-full transition-all duration-1000 group-hover:opacity-80" style="height:0;background:${p === 0 ? 'repeating-linear-gradient(45deg,#ffd7d9,#ffd7d9 4px,#fff 4px,#fff 8px)' : p === 100 ? '#24a148' : '#0f62fe'}" data-h="${p || 100}"></div></div>
+      <span class="text-xs text-cg-70">${b.anio}</span></a>`; }).join('');
+  setTimeout(() => document.querySelectorAll('[data-h]').forEach(el => el.style.height = el.dataset.h + '%'), 200);
+
+  const A = [['#0f62fe', 'Expediente cargado', 'María Alejandra Pérez · 15 páginas, 8 documentos detectados', 'Hace 12 min'],
+             ['#f1c21b', 'Pendiente de revisión', 'Seguro Social de Valentina Mendoza con confianza media (68%)', 'Hace 40 min'],
+             ['#24a148', 'Bonos 2025 procesados', '241 de 247 registros asociados automáticamente', 'Hoy 09:10'],
+             ['#da1e28', 'Alerta de seguro', `${kids.length} hijos cumplen 21 años en los próximos 90 días`, 'Hoy 08:00'],
+             ['#8d8d8d', 'Nuevo tipo de documento', 'Se agregó "Constancia de estudios" al catálogo', 'Ayer']];
+  document.getElementById('actividad').innerHTML = A.map(a => `<li class="relative anim"><span class="absolute -left-[19px] top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-white" style="background:${a[0]}"></span><div class="flex justify-between gap-2"><span class="text-sm font-medium">${a[1]}</span><span class="text-[11px] text-cg-60 shrink-0">${a[3]}</span></div><p class="text-xs text-cg-70">${a[2]}</p></li>`).join('');
+})();
+</script>
+</body>
+</html>

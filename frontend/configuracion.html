@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Configuración · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="configuracion">
+<main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
+  <section class="bg-white anim">
+    <div class="p-6"><h1 class="text-3xl font-light tracking-tight">Configuración</h1><p class="text-sm text-cg-70 mt-1">Catálogo de documentos, usuarios y almacenamiento.</p></div>
+    <div class="flex bg-cg-10 px-4 gap-1" role="tablist"><button role="tab" data-t="tipos" class="tab px-5 py-3 text-sm text-cg-70">Tipos de documento</button><button role="tab" data-t="usuarios" class="tab px-5 py-3 text-sm text-cg-70">Usuarios y permisos</button><button role="tab" data-t="almac" class="tab px-5 py-3 text-sm text-cg-70">Almacenamiento</button></div>
+  </section>
+  <section id="panel"></section>
+</div></main>
+
+<script src="assets/shell.js"></script>
+<script>
+App.ready(async D => {
+  const $ = id => document.getElementById(id), esc = App.esc;
+  if (D.usuario.rol !== 'admin') { $('panel').innerHTML = '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[40px] block mb-2">lock</span>Solo el administrador puede cambiar la configuración.</div>'; document.querySelector('[role=tablist]').hidden = true; return; }
+  let T = D.tiposDocumento;
+  const REGLA = { obligatorio: ['Obligatorio', 'bg-ib-10 text-ib-70', ''], casado: ['Condicional', 'bg-wr-bg text-wr-tx', 'Si estado civil = Casado(a)'], por_hijo: ['Condicional', 'bg-wr-bg text-wr-tx', 'Uno por cada hijo registrado'], opcional: ['Opcional', 'bg-cg-20 text-cg-70', ''] };
+  const reglaChip = r => { const x = REGLA[r] || REGLA.opcional; return `<span class="px-2 py-0.5 text-[11px] font-semibold ${x[1]}">${x[0]}</span>${x[2] ? `<div class="text-[11px] text-cg-60 mt-1">${x[2]}</div>` : ''}`; };
+  let flashKey = null, usuarios = [], sistema = null;
+
+  const P = {
+    tipos: () => `<div class="bg-white">
+      <div class="p-4 flex flex-wrap items-center justify-between gap-3"><div class="text-sm text-cg-70">${T.length} tipos de documento · el sistema usa las <strong>palabras clave</strong> para reconocerlos al leer cada página.</div>
+        <button id="nuevo" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">add</span>Nuevo tipo de documento</button></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[1100px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-4">Documento</th><th class="px-4">Regla</th><th class="px-4">Págs.</th><th class="px-4">Palabras clave</th><th class="px-4">Datos a extraer</th><th class="px-4">Activo</th><th class="px-4"></th></tr></thead>
+      <tbody class="divide-y divide-cg-20">${T.map((t, i) => `<tr class="anim hover:bg-cg-10 ${flashKey === t.key ? 'flash' : ''} ${t.activo ? '' : 'opacity-60'}">
+        <td class="px-4 py-3"><div class="flex items-center gap-3"><span class="ms text-ib-60">${esc(t.icon)}</span><div><div class="font-medium">${esc(t.nombre)}</div>${t.grupo ? `<div class="text-[11px] text-cg-60">Grupo: ${esc(t.grupo)}</div>` : ''}</div></div></td>
+        <td class="px-4 py-3">${reglaChip(t.regla)}</td>
+        <td class="px-4 py-3 mono text-xs">${esc(t.paginas)}</td>
+        <td class="px-4 py-3"><div class="flex flex-wrap gap-1 max-w-[320px]">${t.keywords.map(k => `<span class="px-1.5 py-0.5 bg-cg-10 mono text-[11px]">${esc(k)}</span>`).join('') || '<span class="text-er-tx text-xs">Sin palabras clave</span>'}</div></td>
+        <td class="px-4 py-3 text-xs text-cg-70">${t.extraer.map(esc).join(', ') || '—'}</td>
+        <td class="px-4 py-3"><span data-tg="${i}" class="toggle ${t.activo ? 'on' : ''}" role="switch" aria-checked="${t.activo}" title="${t.activo ? 'Desactivar' : 'Activar'}"></span></td>
+        <td class="px-4 py-3 text-right"><button data-ed="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1 ml-auto"><span class="ms text-[15px]">edit</span>Editar</button></td></tr>`).join('')}</tbody></table></div></div>`,
+    usuarios: () => `<div class="bg-white"><div class="p-4 flex justify-between items-center gap-3 flex-wrap"><div class="text-sm text-cg-70"><strong>Administrador:</strong> todo · <strong>Recursos Humanos:</strong> cargar, revisar y consultar · <strong>Solo consulta:</strong> lectura y descargas.</div><button id="nuevo-u" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">person_add</span>Agregar usuario</button></div>
+      <table class="w-full text-sm"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-4">Nombre</th><th class="px-4">Usuario</th><th class="px-4">Rol</th><th class="px-4">Activo</th><th class="px-4"></th></tr></thead><tbody class="divide-y divide-cg-20">${usuarios.map(u => `<tr class="anim hover:bg-cg-10 ${u.activo ? '' : 'opacity-60'}"><td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(u.nombre)}</div>${esc(u.nombre)}${u.id === D.usuario.id ? ' <span class="text-[11px] text-cg-60">(tú)</span>' : ''}</div></td><td class="px-4 mono text-xs">${esc(u.usuario)}</td><td class="px-4"><span class="px-2 py-0.5 text-[11px] font-semibold ${u.rol === 'admin' ? 'bg-cg-100 text-white' : 'bg-cg-20'}">${App.ROLES[u.rol]}</span></td><td class="px-4">${u.id === D.usuario.id ? '' : `<span data-ua="${u.id}" class="toggle ${u.activo ? 'on' : ''}"></span>`}</td><td class="px-4 text-right"><button data-ue="${u.id}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs inline-flex items-center gap-1"><span class="ms text-[15px]">edit</span>Editar</button></td></tr>`).join('')}</tbody></table></div>`,
+    almac: () => { const s = sistema; return `<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${[
+      ['database', 'Base de datos', s.motor, `<span class="mono text-[11px] break-all">${esc(s.base)}</span><br/>${s.empleados} empleados · ${s.documentos} documentos`],
+      ['folder', 'Archivos PDF', `${s.archivos_mb} MB usados`, `<span class="mono text-[11px] break-all">${esc(s.almacenamiento)}</span><br/>Libre en disco: ${s.disco_libre_gb} GB`],
+      ['cloud_off', 'Servicios en la nube', 'Ninguno', 'La lectura de documentos también se hace en este servidor.'],
+      [s.ocr ? 'document_scanner' : 'warning', 'OCR local (Tesseract)', s.ocr ? 'Instalado' : 'No instalado', s.ocr ? 'Las páginas escaneadas sin texto se leen automáticamente.' : 'Solo se leen PDF que ya traen texto (“PDF buscable”). Instale Tesseract o active el OCR del escáner.'],
+      ['tune', 'Umbral de confianza', `${s.umbral}%`, 'Por debajo de este valor, el documento se marca para revisión humana.'],
+      ['history', 'Historial de accesos', 'Activado', 'Se registra quién consultó, descargó o modificó cada documento.']
+    ].map(c => `<div class="anim lift bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 ${c[0] === 'cloud_off' ? 'bg-ok-bg text-ok-tx' : c[0] === 'warning' ? 'bg-wr-bg text-wr-tx' : 'bg-ib-10 text-ib-60'} flex items-center justify-center"><span class="ms">${c[0]}</span></div><div><div class="text-[11px] uppercase tracking-wider text-cg-60">${c[1]}</div><div class="font-semibold">${esc(c[2])}</div></div></div><p class="text-sm text-cg-70">${c[3]}</p></div>`).join('')}</div>
+      <p class="text-xs text-cg-60 mt-3">Versión ${esc(s.version)} · La conexión y las rutas se cambian en el archivo <span class="mono">backend/.env</span>.</p>`; }
+  };
+  let cur = 'tipos';
+  const show = async t => {
+    cur = t;
+    document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
+    if (t === 'usuarios') usuarios = await App.api('/api/usuarios');
+    if (t === 'almac') sistema = await App.api('/api/sistema');
+    $('panel').innerHTML = P[t](); App.animate($('panel'));
+  };
+  document.querySelector('[role=tablist]').addEventListener('click', ev => { const b = ev.target.closest('[data-t]'); if (b) show(b.dataset.t); });
+  const recargarTipos = async () => { T = D.tiposDocumento = await App.api('/api/tipos'); };
+
+  /* Panel para crear / editar tipo de documento */
+  const ICONS = ['description', 'badge', 'school', 'receipt_long', 'medical_information', 'account_balance', 'home', 'workspace_premium', 'route', 'shield'];
+  const EXTR = ['Nombre', 'Cédula', 'Fecha', 'Fecha de nacimiento', 'Fecha de vencimiento', 'Monto', 'Dirección'];
+  const editor = idx => {
+    const t = idx != null ? T[idx] : { nombre: '', corto: '', regla: 'obligatorio', paginas: '1', keywords: [], extraer: [], grupo: '', icon: 'description', activo: true };
+    let kws = [...t.keywords], ext = [...t.extraer], icon = t.icon;
+    let regla = t.regla === 'obligatorio' || t.regla === 'opcional' ? t.regla : 'condicional', cond = t.regla === 'por_hijo' ? 'por_hijo' : 'casado';
+    const extras = [...new Set([...EXTR, ...ext])];
+    const ov = App.drawer(idx != null ? 'Editar tipo de documento' : 'Nuevo tipo de documento', `
+      <div class="space-y-5">
+        <div class="grid grid-cols-3 gap-4"><div class="col-span-2"><label class="block text-xs text-cg-70 mb-1">Nombre *</label><input id="e-nom" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Ej. Constancia de estudios" value="${esc(t.nombre)}"/></div>
+          <div><label class="block text-xs text-cg-70 mb-1">Nombre corto</label><input id="e-cor" maxlength="40" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Para tablas" value="${esc(t.corto)}"/></div></div>
+        <div><label class="block text-xs text-cg-70 mb-2">Ícono</label><div class="flex gap-2 flex-wrap" id="e-ic">${[...new Set([t.icon, ...ICONS])].map(i => `<button data-ic="${esc(i)}" class="w-10 h-10 flex items-center justify-center ${i === t.icon ? 'bg-ib-60 text-white' : 'bg-cg-10 hover:bg-cg-20'}"><span class="ms">${esc(i)}</span></button>`).join('')}</div></div>
+        <div><label class="block text-xs text-cg-70 mb-2">Regla</label><div class="grid grid-cols-3 gap-2" id="e-reg">${[['obligatorio', 'Obligatorio'], ['condicional', 'Condicional'], ['opcional', 'Opcional']].map(([k, r]) => `<button data-r="${k}" class="h-10 text-sm border ${regla === k ? 'border-ib-60 bg-ib-10 text-ib-70 font-semibold' : 'border-cg-20 hover:bg-cg-10'}">${r}</button>`).join('')}</div>
+          <div id="e-cond" class="${regla === 'condicional' ? '' : 'hidden'} mt-3"><label class="block text-xs text-cg-70 mb-1">Condición</label><select id="e-cs" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"><option value="casado" ${cond === 'casado' ? 'selected' : ''}>Si estado civil = Casado(a)</option><option value="por_hijo" ${cond === 'por_hijo' ? 'selected' : ''}>Uno por cada hijo registrado</option></select></div></div>
+        <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">Páginas esperadas (máximo)</label><input id="e-pg" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(t.paginas)}" placeholder="Ej. 1–2"/></div>
+          <div><label class="block text-xs text-cg-70 mb-1">Grupo (opcional)</label><input id="e-gr" list="grupos" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(t.grupo)}" placeholder="Sin grupo"/><datalist id="grupos">${[...new Set(T.map(x => x.grupo).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('')}</datalist></div></div>
+        <div><label class="block text-xs text-cg-70 mb-1">Palabras clave para reconocerlo *</label><div class="bg-cg-10 border-b border-cg-50 p-2 flex flex-wrap gap-1.5" id="e-kw"></div><p class="text-[11px] text-cg-60 mt-1">Escribe una frase que siempre aparezca en el documento y presiona Enter. Mayúsculas y acentos no importan.</p></div>
+        <div><label class="block text-xs text-cg-70 mb-2">Datos a extraer</label><div class="flex flex-wrap gap-2" id="e-ex"></div><input id="e-exin" class="mt-2 w-full h-9 px-3 bg-cg-10 text-sm" placeholder="Otro dato (Enter para agregar). Se busca como «Dato: valor» en el texto."/></div>
+        <div class="bg-cg-10 p-4"><div class="flex items-center justify-between gap-3"><div><div class="text-sm font-semibold">Probar reconocimiento</div><div class="text-xs text-cg-70">Sube un PDF de muestra y comprueba qué páginas se detectan con estas palabras clave.</div></div><label class="h-9 px-3 bg-white hover:bg-cg-20 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"><span class="ms text-[16px]">science</span>Elegir PDF de muestra<input id="e-test" type="file" accept="application/pdf" class="hidden"/></label></div><div id="e-res"></div></div>
+      </div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="e-save" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar tipo de documento</button>`);
+    const q = s => ov.querySelector(s);
+    const drawKw = () => { q('#e-kw').innerHTML = kws.map((k, i) => `<span class="pop inline-flex items-center gap-1 px-2 py-1 bg-ib-60 text-white text-xs mono">${esc(k)}<button data-kx="${i}" class="hover:text-er-bg"><span class="ms text-[14px]">close</span></button></span>`).join('') + `<input id="e-kin" class="flex-1 min-w-[160px] h-7 px-1 bg-transparent text-sm outline-none" placeholder="${kws.length ? 'Agregar otra…' : 'Ej. Constancia de estudios'}"/>`; };
+    const drawEx = () => { q('#e-ex').innerHTML = extras.map(x => `<button data-x="${esc(x)}" class="h-8 px-3 text-xs border ${ext.includes(x) ? 'border-ib-60 bg-ib-10 text-ib-70 font-semibold' : 'border-cg-20 hover:bg-cg-10'}">${ext.includes(x) ? '✓ ' : ''}${esc(x)}</button>`).join(''); };
+    drawKw(); drawEx();
+    const tomarKw = () => { const kin = q('#e-kin'); if (kin && kin.value.trim()) { kws.push(kin.value.trim()); drawKw(); } };
+    ov.addEventListener('keydown', ev => {
+      if (ev.target.id === 'e-kin' && ev.key === 'Enter') { ev.preventDefault(); tomarKw(); q('#e-kin').focus(); }
+      if (ev.target.id === 'e-exin' && ev.key === 'Enter') { ev.preventDefault(); const v = ev.target.value.trim(); if (v && !extras.includes(v)) extras.push(v); if (v && !ext.includes(v)) ext.push(v); ev.target.value = ''; drawEx(); }
+    });
+    ov.addEventListener('click', ev => {
+      const kx = ev.target.closest('[data-kx]'); if (kx) { kws.splice(+kx.dataset.kx, 1); drawKw(); return; }
+      const x = ev.target.closest('[data-x]'); if (x) { const v = x.dataset.x; ext = ext.includes(v) ? ext.filter(e => e !== v) : [...ext, v]; drawEx(); return; }
+      const ic = ev.target.closest('[data-ic]'); if (ic) { icon = ic.dataset.ic; q('#e-ic').querySelectorAll('button').forEach(b => b.className = `w-10 h-10 flex items-center justify-center ${b.dataset.ic === icon ? 'bg-ib-60 text-white' : 'bg-cg-10 hover:bg-cg-20'}`); return; }
+      const r = ev.target.closest('[data-r]'); if (r) { regla = r.dataset.r; q('#e-reg').querySelectorAll('button').forEach(b => b.className = `h-10 text-sm border ${b.dataset.r === regla ? 'border-ib-60 bg-ib-10 text-ib-70 font-semibold' : 'border-cg-20 hover:bg-cg-10'}`); q('#e-cond').classList.toggle('hidden', regla !== 'condicional'); }
+    });
+    q('#e-test').onchange = async ev => {
+      tomarKw();
+      const f = ev.target.files[0]; ev.target.value = '';
+      if (!f) return;
+      if (!kws.length) { App.toast('Agrega al menos una palabra clave', 'wr'); return; }
+      q('#e-res').innerHTML = `<div class="mt-3 text-xs text-cg-70 flex items-center gap-2"><span class="ms text-[16px] animate-spin">progress_activity</span>Leyendo ${esc(f.name)}…</div>`;
+      const fd = new FormData(); fd.append('archivo', f); fd.append('keywords', kws.join('|'));
+      try {
+        const r = await App.api('/api/tipos/probar', { form: fd });
+        const hit = r.paginas.filter(p => p.encontradas.length);
+        q('#e-res').innerHTML = `<div class="pop mt-3 bg-white p-3"><div class="flex items-center justify-between mb-2"><span class="text-sm font-semibold">${hit.length ? `Reconocido en ${hit.length} de ${r.paginas.length} páginas` : 'No se reconoció en ninguna página'}</span>${hit.length ? App.confChip(Math.max(...hit.map(p => p.confianza))) : ''}</div>
+          <ul class="space-y-1 text-xs max-h-48 overflow-auto">${r.paginas.map(p => `<li class="flex items-center justify-between gap-3"><span class="mono">Pág. ${p.pagina}</span><span class="flex-1 truncate">${p.sin_texto ? '<span class="text-er-tx">Sin texto legible' + (r.ocr_disponible ? '' : ' (OCR no instalado)') + '</span>' : p.encontradas.length ? p.encontradas.map(k => `<span class="mono bg-ok-bg text-ok-tx px-1">${esc(k)}</span>`).join(' ') : '<span class="text-cg-60">sin coincidencias</span>'}</span>${p.gana && p.gana !== 'Nuevo tipo' && p.encontradas.length ? `<span class="text-wr-tx" title="Otro tipo coincide más">gana «${esc(p.gana)}»</span>` : ''}</li>`).join('')}</ul></div>`;
+      } catch (err) { q('#e-res').innerHTML = ''; }
+    };
+    q('#e-save').onclick = async () => {
+      tomarKw();
+      const nombre = q('#e-nom').value.trim();
+      if (!nombre) { q('#e-nom').classList.add('ring-2', 'ring-er'); App.toast('El nombre es obligatorio', 'er'); return; }
+      if (!kws.length) { App.toast('Agrega al menos una palabra clave', 'er'); return; }
+      const body = { nombre, corto: q('#e-cor').value.trim() || nombre.slice(0, 40), icon, regla: regla === 'condicional' ? q('#e-cs').value : regla, paginas: q('#e-pg').value.trim() || '1', keywords: kws, extraer: ext, grupo: q('#e-gr').value.trim() };
+      try {
+        const r = idx != null ? await App.api('/api/tipos/' + encodeURIComponent(t.key), { method: 'PATCH', body }) : await App.api('/api/tipos', { body });
+        flashKey = r.key; App.closeDrawer(); await recargarTipos(); show('tipos');
+        App.toast(idx != null ? 'Tipo de documento actualizado' : 'Nuevo tipo de documento creado', 'ok', `"${nombre}" se reconoce en las próximas cargas y aparece en el checklist de los expedientes.`);
+      } catch (err) {}
+    };
+  };
+
+  const editorUsuario = u => {
+    const ov = App.drawer(u ? 'Editar usuario' : 'Agregar usuario', `<form id="uf" class="space-y-4">
+      <div><label class="block text-xs text-cg-70 mb-1">Nombre completo *</label><input name="nombre" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(u ? u.nombre : '')}"/></div>
+      <div><label class="block text-xs text-cg-70 mb-1">Usuario *</label><input name="usuario" required ${u ? 'disabled' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(u ? u.usuario : '')}" placeholder="nombre.apellido"/></div>
+      <div><label class="block text-xs text-cg-70 mb-1">Rol</label><select name="rol" ${u && u.id === D.usuario.id ? 'disabled' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${Object.entries(App.ROLES).map(([k, v]) => `<option value="${k}" ${(u ? u.rol : 'rrhh') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div><label class="block text-xs text-cg-70 mb-1">${u ? 'Nueva contraseña (dejar vacío para no cambiarla)' : 'Contraseña inicial *'}</label><input name="password" type="password" minlength="8" ${u ? '' : 'required'} autocomplete="new-password" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/><p class="text-[11px] text-cg-60 mt-1">Mínimo 8 caracteres.</p></div></form>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="uf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
+    ov.querySelector('#uf-ok').onclick = async () => {
+      const fm = ov.querySelector('#uf'); if (!fm.reportValidity()) return;
+      const body = Object.fromEntries(new FormData(fm));
+      if (u && !body.password) delete body.password;
+      if (u && u.id === D.usuario.id) delete body.rol;
+      try { await App.api(u ? '/api/usuarios/' + u.id : '/api/usuarios', { method: u ? 'PATCH' : 'POST', body }); App.closeDrawer(); App.toast('Usuario guardado', 'ok'); show('usuarios'); } catch (err) {}
+    };
+  };
+
+  $('panel').addEventListener('click', async ev => {
+    if (ev.target.closest('#nuevo')) return editor(null);
+    if (ev.target.closest('#nuevo-u')) return editorUsuario(null);
+    const ed = ev.target.closest('[data-ed]'); if (ed) return editor(+ed.dataset.ed);
+    const ue = ev.target.closest('[data-ue]'); if (ue) return editorUsuario(usuarios.find(u => u.id === +ue.dataset.ue));
+    const ua = ev.target.closest('[data-ua]'); if (ua) { const u = usuarios.find(x => x.id === +ua.dataset.ua); try { await App.api('/api/usuarios/' + u.id, { method: 'PATCH', body: { activo: !u.activo } }); App.toast(`${u.nombre} ${u.activo ? 'desactivado' : 'activado'}`, 'info'); show('usuarios'); } catch (err) {} return; }
+    const tg = ev.target.closest('[data-tg]'); if (tg) {
+      const t = T[+tg.dataset.tg];
+      try { await App.api('/api/tipos/' + encodeURIComponent(t.key), { method: 'PATCH', body: { activo: !t.activo } }); await recargarTipos(); show('tipos'); App.toast(`${t.nombre} ${t.activo ? 'desactivado' : 'activado'}`, 'info', t.activo ? 'Deja de exigirse en los expedientes y de reconocerse en las cargas.' : ''); } catch (err) {}
+    }
+  });
+  show(['tipos', 'usuarios', 'almac'].includes(App.qs('tab')) ? App.qs('tab') : 'tipos');
+});
+</script>
+</body>
+</html>

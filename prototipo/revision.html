@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Revisar clasificación · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="revision">
+<main id="main"><div class="p-6 pb-28 space-y-4 max-w-[1600px]">
+  <nav class="flex items-center gap-1.5 text-xs text-cg-70 anim"><a href="empleados.html" class="hover:text-ib-60">Empleados</a><span class="ms text-[14px]">chevron_right</span><a id="bc-emp" class="hover:text-ib-60"></a><span class="ms text-[14px]">chevron_right</span><span class="text-ib-60 font-medium">Revisar clasificación</span></nav>
+
+  <section class="bg-white p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 anim">
+    <div class="flex items-center gap-4"><div class="w-14 h-14 bg-cg-100 text-white flex items-center justify-center text-xl font-light" id="av"></div>
+      <div><div class="flex items-center gap-2 flex-wrap"><h1 class="text-xl font-semibold" id="nm"></h1><span class="mono text-xs bg-ib-10 text-ib-70 px-2 py-0.5" id="ci"></span></div><p class="text-xs text-cg-70 mt-0.5">2 PDF · 15 páginas · Revisa lo que propuso el sistema y confirma antes de guardar.</p></div></div>
+    <div class="flex flex-wrap gap-2" id="chips"></div>
+  </section>
+
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+    <div class="xl:col-span-6 space-y-3" id="groups"></div>
+    <div class="xl:col-span-6 bg-white xl:sticky xl:top-16 anim">
+      <div class="bg-cg-100 text-white px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1"><span id="pgl" class="mono text-xs text-cg-30 mr-2"></span>
+          <button data-a="zi" class="p-1.5 hover:bg-cg-80" title="Acercar"><span class="ms text-[18px]">zoom_in</span></button>
+          <button data-a="zo" class="p-1.5 hover:bg-cg-80" title="Alejar"><span class="ms text-[18px]">zoom_out</span></button>
+          <button data-a="fit" class="p-1.5 hover:bg-cg-80" title="Ajustar"><span class="ms text-[18px]">fit_screen</span></button>
+          <button data-a="rot" class="p-1.5 hover:bg-cg-80" title="Rotar"><span class="ms text-[18px]">rotate_right</span></button></div>
+        <label class="flex items-center gap-2 text-xs cursor-pointer"><input id="hl" type="checkbox" checked class="accent-ib-60"/>Resaltar datos detectados</label>
+      </div>
+      <div class="bg-cg-90 h-[640px] overflow-auto flex items-start justify-center p-6"><div id="sheet" class="transition-transform duration-200 origin-top w-full flex justify-center"></div></div>
+      <div class="bg-cg-10 p-2 flex gap-1.5 overflow-x-auto" id="strip"></div>
+    </div>
+  </section>
+
+  <div class="fixed bottom-0 left-0 lg:left-60 right-0 h-16 bg-white shadow-[0_-2px_8px_rgba(0,0,0,.08)] z-40 px-6 flex items-center justify-between gap-4">
+    <a id="discard" class="h-10 px-4 text-er hover:bg-er-bg text-sm font-semibold flex items-center gap-2"><span class="ms text-[18px]">delete_sweep</span>Descartar carga</a>
+    <div class="flex items-center gap-4"><div class="text-right hidden md:block"><div class="text-sm font-semibold" id="prog"></div><div class="text-[11px] text-cg-60">Los de confianza alta ya vienen confirmados</div></div>
+      <button id="save" class="h-12 px-6 bg-ib-60 hover:bg-ib-hover text-white text-sm font-semibold flex items-center gap-3 transition-colors"><span id="save-t">Confirmar y guardar</span><span class="ms">arrow_forward</span></button></div>
+  </div>
+</div></main>
+
+<script src="assets/data.js"></script><script src="assets/shell.js"></script>
+<script>
+(function () {
+  const D = DATA, $ = id => document.getElementById(id);
+  const e = App.emp(App.qs('id')) || App.emp('IBM-0482');
+  $('bc-emp').textContent = e.nombre; $('bc-emp').href = 'expediente.html?id=' + e.id; $('discard').href = 'expediente.html?id=' + e.id;
+  $('av').textContent = App.initials(e.nombre); $('nm').textContent = e.nombre; $('ci').textContent = e.ci;
+
+  const G = D.demoGrupos.map(g => ({ ...g, fields: g.fields.map(f => [...f]), ok: g.conf >= 90, discarded: false }));
+  let sel = { g: 'g7', p: 13 }, zoom = 1, rot = 0;
+  const pageOf = p => G.find(g => g.pages.includes(p));
+  const range = g => g.pages.length > 1 ? `Págs ${g.pages[0]}–${g.pages[g.pages.length - 1]}` : `Pág ${g.pages[0]}`;
+  const opts = cur => `<option value="">Elegir tipo de documento…</option>${D.tiposDocumento.map(t => `<option value="${t.key}" ${cur === t.key ? 'selected' : ''}>${t.nombre}</option>`).join('')}<option value="__descartar">Descartar página (no pertenece al expediente)</option>`;
+
+  const kidInfo = g => {
+    const iso = App.fromDMY(g.fields[1][1]);
+    if (!iso) return '<span class="text-er-tx">Fecha no válida (usa dd/mm/aaaa)</span>';
+    const a = App.age(iso), d = App.days21(iso);
+    return `<strong class="text-ib-70">Edad calculada:</strong> ${a} años · cumple 21 el <span class="mono">${App.fmtD(App.d21(iso))}</span>${a < 21 ? ` (en ${d} días)` : ''} <span class="ml-1">${App.kidTag(iso)}</span>`;
+  };
+
+  const card = g => {
+    const isSel = sel.g === g.id;
+    const head = g.discarded ? 'bg-cg-10' : !g.tipo ? 'bg-er-bg' : !g.ok ? 'bg-wr-bg' : 'bg-cg-10';
+    return `<div data-g="${g.id}" class="${first ? 'anim ' : ''}bg-white transition-shadow cursor-pointer ${isSel ? 'ring-2 ring-ib-60 shadow-md' : 'hover:shadow'} ${g.discarded ? 'opacity-50' : ''}">
+      <div class="flex items-center justify-between gap-2 px-4 py-2.5 ${head}">
+        <div class="flex items-center gap-2 min-w-0"><span class="mono text-xs font-bold px-2 py-0.5 ${isSel ? 'bg-ib-60 text-white' : 'bg-white'}">${range(g)}</span><h3 class="font-semibold text-sm truncate">${g.discarded ? 'Página descartada' : g.label}</h3></div>
+        ${g.discarded ? '' : g.ok ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold"><span class="ms text-[13px]">check_circle</span>Confirmado</span>' : App.confChip(g.conf)}
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="flex gap-2">${g.pages.map(p => `<button data-p="${p}" class="relative ${sel.p === p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}">${App.thumb(g.tipo, 'w-11 h-14')}<span class="absolute bottom-0 inset-x-0 bg-cg-100/70 text-white mono text-[9px] text-center">${p}</span></button>`).join('')}</div>
+        ${!g.tipo && !g.discarded ? `<div><label class="block text-xs text-cg-70 mb-1">El sistema no reconoció esta página. Asigna el tipo de documento:</label><select data-type="${g.id}" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${opts('')}</select>
+          <div class="mt-2 text-xs text-cg-70 flex gap-1.5"><span class="ms text-[15px] text-ib-60">lightbulb</span>Esta página tiene un croquis con un trayecto. Podría ser el <strong>Rutagrama</strong>, que hoy falta en el expediente.</div></div>` : ''}
+        ${g.fields.length && !g.discarded ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => `<div class="${g.fields.length === 3 && i === 0 ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${f[0]}</label><input data-f="${g.id}|${i}" value="${App.esc(f[1])}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/></div>`).join('')}
+          ${g.hijo ? `<div class="sm:col-span-2 text-xs bg-ib-10 p-2" data-kid="${g.id}">${kidInfo(g)}</div>` : ''}</div>` : ''}
+        ${g.nota && !g.ok ? `<div class="text-xs text-wr-tx flex items-center gap-1.5"><span class="ms text-[15px]">warning</span>${g.nota}</div>` : ''}
+        ${g.tipo && !g.discarded ? `<div class="flex items-center justify-between gap-2"><select data-type="${g.id}" class="h-8 px-2 bg-transparent text-xs text-cg-70 hover:bg-cg-10 max-w-[60%]" title="Cambiar tipo">${opts(g.tipo)}</select>${g.ok ? `<button data-undo="${g.id}" class="text-xs text-cg-60 hover:text-ib-60">Editar</button>` : `<button data-ok="${g.id}" class="h-8 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>${g.hijo ? 'Confirmar hijo y fecha' : 'Confirmar'}</button>`}</div>` : ''}
+        ${g.discarded ? `<button data-restore="${g.id}" class="text-xs text-ib-60 hover:underline">Restaurar página</button>` : ''}
+      </div></div>`;
+  };
+
+  const summary = () => {
+    const act = G.filter(g => !g.discarded), docs = act.filter(g => g.tipo).length, pend = act.filter(g => !g.ok).length;
+    const ruta = act.some(g => g.tipo === 'rutagrama') || e.docs.rutagrama === 'ok';
+    $('chips').innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-ok-bg text-ok-tx text-xs font-semibold"><span class="ms text-[16px]">inventory_2</span>${docs} documentos detectados</span>
+      ${pend ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-wr-bg text-wr-tx text-xs font-semibold"><span class="ms text-[16px]">pending_actions</span>${pend} por confirmar</span>` : '<span class="pop inline-flex items-center gap-1.5 px-2.5 py-1 bg-ok-bg text-ok-tx text-xs font-semibold"><span class="ms text-[16px]">task_alt</span>Todo confirmado</span>'}
+      ${ruta ? '<span class="pop inline-flex items-center gap-1.5 px-2.5 py-1 bg-ok-bg text-ok-tx text-xs font-semibold"><span class="ms text-[16px]">route</span>Rutagrama encontrado</span>' : '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-er-bg text-er-tx text-xs font-semibold pulse-er"><span class="ms text-[16px]">warning</span>Falta: Rutagrama</span>'}`;
+    $('prog').textContent = `${act.length - pend} de ${act.length} confirmados`;
+    $('save-t').textContent = pend ? `Confirmar y guardar (${pend} pendientes)` : `Guardar ${docs} documentos en el expediente`;
+    return pend;
+  };
+  const viewer = () => {
+    const g = pageOf(sel.p);
+    $('pgl').textContent = `Pág. ${sel.p} / 15`;
+    $('sheet').innerHTML = App.mockPage(g.tipo, g.fields, { highlight: $('hl').checked, pg: `Pág. ${sel.p}`, rot });
+    $('sheet').style.transform = `scale(${zoom})`;
+    $('strip').innerHTML = Array.from({ length: 15 }, (_, i) => { const p = i + 1, gg = pageOf(p), c = gg.discarded ? '#8d8d8d' : gg.ok ? '#24a148' : gg.tipo ? '#f1c21b' : '#da1e28'; return `<button data-p="${p}" class="shrink-0 w-10 h-14 bg-white flex flex-col justify-between p-1 ${p === sel.p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><span class="mono text-[9px] ${p === sel.p ? 'text-ib-60 font-bold' : 'text-cg-60'}">P${p}</span><span class="h-1" style="background:${c}"></span></button>`; }).join('');
+  };
+  let first = true;
+  const render = () => { const y = scrollY; $('groups').innerHTML = G.map(card).join(''); App.animate($('groups')); first = false; summary(); viewer(); scrollTo(0, y); };
+
+  document.addEventListener('click', ev => {
+    const p = ev.target.closest('[data-p]'); if (p) { sel.p = +p.dataset.p; sel.g = pageOf(sel.p).id; render(); return; }
+    const a = ev.target.closest('[data-a]'); if (a) { const k = a.dataset.a; if (k === 'zi') zoom = Math.min(1.6, zoom + .15); if (k === 'zo') zoom = Math.max(.6, zoom - .15); if (k === 'fit') { zoom = 1; rot = 0; } if (k === 'rot') rot = (rot + 90) % 360; viewer(); return; }
+    const ok = ev.target.closest('[data-ok]'); if (ok) { const g = G.find(x => x.id === ok.dataset.ok); g.ok = true; App.toast(g.hijo ? 'Hijo confirmado' : 'Documento confirmado', 'ok', g.hijo ? `${g.fields[0][1]} · se calculó su edad para el seguro` : g.label); render(); return; }
+    const un = ev.target.closest('[data-undo]'); if (un) { G.find(x => x.id === un.dataset.undo).ok = false; render(); return; }
+    const rs = ev.target.closest('[data-restore]'); if (rs) { const g = G.find(x => x.id === rs.dataset.restore); g.discarded = false; g.ok = false; render(); return; }
+    if (ev.target.closest('select, input')) return;
+    const c = ev.target.closest('[data-g]'); if (c && c.dataset.g !== sel.g) { sel.g = c.dataset.g; sel.p = G.find(x => x.id === sel.g).pages[0]; render(); }
+  });
+  document.addEventListener('change', ev => {
+    const s = ev.target.closest('[data-type]'); if (!s) return;
+    const g = G.find(x => x.id === s.dataset.type), v = s.value;
+    if (v === '__descartar') { g.discarded = true; g.ok = true; App.toast('Página descartada', 'info'); }
+    else if (v) { const wasUnknown = !g.tipo; g.tipo = v; g.label = App.tipo(v).nombre; g.ok = true; if (wasUnknown) App.toast(`Página asignada como ${App.tipo(v).nombre}`, 'ok', v === 'rutagrama' ? 'Se completa el documento que faltaba en el expediente.' : ''); }
+    sel = { g: g.id, p: g.pages[0] }; render();
+  });
+  document.addEventListener('input', ev => {
+    const f = ev.target.closest('[data-f]'); if (!f) return;
+    const [gid, i] = f.dataset.f.split('|'), g = G.find(x => x.id === gid); g.fields[+i][1] = f.value;
+    const k = document.querySelector(`[data-kid="${gid}"]`); if (k) k.innerHTML = kidInfo(g);
+    if (gid === sel.g) viewer();
+  });
+  $('hl').addEventListener('change', viewer);
+
+  $('save').onclick = () => {
+    const pend = summary();
+    if (pend) { App.toast(`Quedan ${pend} elementos por confirmar`, 'wr', 'Revisa las tarjetas en amarillo o rojo.'); const first = G.find(g => !g.discarded && !g.ok); sel = { g: first.id, p: first.pages[0] }; render(); document.querySelector(`[data-g="${first.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (e.id === 'IBM-0482') {
+      App.store.set('rev_done', true);
+      App.store.set('ruta', G.some(g => !g.discarded && g.tipo === 'rutagrama'));
+      App.store.set('bandeja_done', [...new Set([...App.bandejaDone(), 'b1', 'b2', 'b3'])]);
+    }
+    $('save').disabled = true; $('save-t').textContent = 'Guardando…';
+    setTimeout(() => location.href = `expediente.html?id=${e.id}&saved=1`, 700);
+  };
+  render();
+})();
+</script>
+</body>
+</html>

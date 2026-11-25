@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Expediente · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="expediente">
+<main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
+  <nav class="flex items-center gap-1.5 text-xs text-cg-70 anim"><a href="empleados.html" class="hover:text-ib-60">Empleados</a><span class="ms text-[14px]">chevron_right</span><span id="bc" class="text-cg-100 font-medium"></span></nav>
+
+  <section class="bg-white anim">
+    <div class="p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-6" id="head"></div>
+    <div class="flex bg-cg-10 px-6 gap-1 overflow-x-auto" role="tablist" id="tabs"></div>
+  </section>
+
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+    <div class="xl:col-span-8" id="panel"></div>
+    <aside class="xl:col-span-4 space-y-4" id="side"></aside>
+  </section>
+</div></main>
+
+<script src="assets/data.js"></script><script src="assets/shell.js"></script>
+<script>
+(function () {
+  const D = DATA;
+  const e = App.emp(App.qs('id')) || App.emp('IBM-0482');
+  const s = App.stats(e);
+  const $ = id => document.getElementById(id);
+  document.title = e.nombre + ' · Expedientes RRHH';
+  $('bc').textContent = e.nombre;
+
+  /* Encabezado */
+  const nota = s.faltan.length ? `<span class="text-er-tx flex items-center gap-1"><span class="ms text-[14px]">cancel</span>Falta: ${s.faltan.map(f => f.key === 'hijos' ? 'partida de hijo' : App.tipo(f.key).corto).join(', ')}</span>` : s.rev.length ? `<span class="text-wr-tx flex items-center gap-1"><span class="ms text-[14px]">schedule</span>${s.rev.length} por revisar</span>` : '<span class="text-ok-tx flex items-center gap-1"><span class="ms text-[14px]">check_circle</span>Expediente completo</span>';
+  $('head').innerHTML = `
+    <div class="flex items-center gap-5 min-w-0">
+      <div class="relative shrink-0"><div class="w-20 h-20 bg-cg-100 text-white flex items-center justify-center text-3xl font-light">${App.initials(e.nombre)}</div><span class="absolute -bottom-1 -right-1 px-1.5 bg-ib-60 text-white mono text-[10px] font-semibold">IBM</span></div>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2 mb-1"><h1 class="text-2xl font-semibold tracking-tight">${e.nombre}</h1>${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-bold uppercase">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-bold uppercase">Egresado</span>'}<span class="mono text-xs bg-ib-10 text-ib-70 px-2 py-0.5 font-semibold">${e.id}</span></div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-2 mt-3">
+          ${[['Cargo', e.cargo], ['Fecha de ingreso', `${App.fmt(e.ingreso)} <span class="text-cg-60 text-xs">(${App.antig(e.ingreso)})</span>`], ['Cédula', `<span class="mono">${e.ci}</span>`], ['Estado civil', `${e.civil}${e.hijos.length ? ` · ${e.hijos.length} ${e.hijos.length === 1 ? 'hijo' : 'hijos'}` : ''}`]].map(([l, v]) => `<div><div class="text-[11px] uppercase tracking-wider text-cg-60">${l}</div><div class="text-sm">${v}</div></div>`).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4 shrink-0">
+      <div class="flex items-center gap-4 bg-cg-10 p-4">${App.ring(s.pct, 68, 7, App.pctColor(s.pct), s.pct + '%', s.pct === 100 ? 'text-sm' : 'text-lg')}<div><div class="text-[11px] uppercase tracking-wider text-cg-60">Completitud</div><div class="font-semibold">${s.ok} de ${s.total} documentos</div><div class="text-xs mt-0.5">${nota}</div></div></div>
+      <div class="flex flex-col gap-2">
+        <a href="adjuntar.html?id=${e.id}" class="h-10 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center justify-between gap-6 transition-colors"><span>Adjuntar documentos</span><span class="ms text-[18px]">document_scanner</span></a>
+        <div class="flex gap-2"><button id="zip" class="h-8 px-3 bg-cg-100 text-white text-xs flex items-center gap-1.5 hover:bg-cg-80"><span class="ms text-[16px]">folder_zip</span>Descargar expediente</button><button id="ficha" class="h-8 px-3 bg-cg-20 text-xs flex items-center gap-1.5 hover:bg-cg-30"><span class="ms text-[16px]">print</span>Ficha</button></div>
+      </div>
+    </div>`;
+  $('zip').onclick = () => App.toast('Expediente preparado', 'info', `${e.id}.zip con ${s.ok} documentos (en el sistema real se descarga).`);
+  $('ficha').onclick = () => App.toast('Ficha del empleado generada', 'info', 'Resumen en PDF con documentos y familiares.');
+
+  /* Pestañas */
+  const bonos = App.bonosDe(e);
+  const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (App.casado(e) ? 1 : 0)], ['bonos', 'Bonos', bonos.filter(b => !b.pendiente).length], ['historial', 'Historial', '']];
+  $('tabs').innerHTML = TABS.map(t => `<button role="tab" data-t="${t[0]}" class="tab px-5 py-3 text-sm text-cg-70 hover:text-cg-100 whitespace-nowrap flex items-center gap-2">${t[1]}${t[2] !== '' ? `<span class="mono text-[11px] px-1.5 bg-cg-20">${t[2]}</span>` : ''}</button>`).join('');
+
+  const docMeta = it => it.st === 'ok' ? `Validado · subido el ${App.fmt(e.ingreso > '2018-01-01' ? e.ingreso : '2025-10-14')}` : it.st === 'rev' ? 'Detectado con confianza media · pendiente de confirmar' : 'No se encontró en los PDF cargados';
+  const fieldsFor = it => it.key === 'hijos' ? [['Nombre del hijo', e.hijos[it.idx].nombre], ['Fecha de nacimiento', App.fmt(e.hijos[it.idx].nac)]] : it.key === 'cedula' ? [['Cédula', e.ci], ['Nombre', e.nombre]] : it.key === 'matrimonio' && e.conyuge ? [['Nombre del cónyuge', e.conyuge.nombre], ['Cédula del cónyuge', e.conyuge.ci]] : [['Empleado', e.nombre]];
+  const revHref = e.id === 'IBM-0482' && !App.store.get('rev_done', false) ? `revision.html?id=${e.id}` : 'bandeja.html';
+
+  const P = {
+    docs: () => `<div class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">${s.items.map((it, i) => `
+      <div class="lift anim bg-white p-4 flex flex-col gap-3 border-t-[3px] ${it.st === 'ok' ? 'border-ok' : it.st === 'rev' ? 'border-wr' : 'border-er'}">
+        <div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2 min-w-0"><span class="ms ${it.st === 'falta' ? 'text-er' : 'text-ib-60'}">${it.icon}</span><span class="font-medium text-sm truncate" title="${it.label}">${it.label}</span></div>${App.chip(it.st)}</div>
+        <div class="text-xs text-cg-70 min-h-[32px]">${docMeta(it)}</div>
+        <div class="flex gap-2">${it.st === 'ok' ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-ib-60 text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver PDF</button>`
+          : it.st === 'rev' ? `<a href="${revHref}" class="h-8 px-3 bg-wr-tx hover:bg-[#684900] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Revisar</a><button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver</button>`
+          : `<a href="adjuntar.html?id=${e.id}" class="h-8 px-3 bg-er hover:bg-[#b81922] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>Adjuntar</a>`}</div>
+      </div>`).join('')}</div>`,
+    familia: () => `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      ${App.casado(e) && e.conyuge ? `<div class="anim bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">favorite</span></div><div><div class="text-[11px] uppercase tracking-wider text-cg-60">Cónyuge</div><div class="font-medium">${e.conyuge.nombre}</div></div></div><div class="flex items-center justify-between text-sm"><span class="mono text-xs">${e.conyuge.ci}</span>${App.chip(e.docs.matrimonio || 'falta')}</div><div class="text-xs text-cg-60 mt-2">Soporte: Acta de matrimonio</div></div>` : ''}
+      ${e.hijos.map((h, i) => `<div class="anim bg-white p-5 ${App.kidState(h.nac) === 'pronto' ? 'ring-2 ring-wr' : ''}"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">child_care</span></div><div class="min-w-0"><div class="text-[11px] uppercase tracking-wider text-cg-60">Hijo(a) ${i + 1}</div><div class="font-medium truncate">${h.nombre}</div></div></div>
+        <div class="grid grid-cols-3 gap-2 text-sm mb-3"><div><div class="text-[11px] text-cg-60">Nacimiento</div><div class="mono text-xs">${App.fmt(h.nac)}</div></div><div><div class="text-[11px] text-cg-60">Edad</div><div class="font-semibold">${App.age(h.nac)} años</div></div><div><div class="text-[11px] text-cg-60">Cumple 21</div><div class="mono text-xs">${App.fmtD(App.d21(h.nac))}</div></div></div>
+        <div class="flex items-center justify-between">${App.kidTag(h.nac)}${App.chip(h.doc)}</div></div>`).join('')}
+      ${!e.hijos.length && !App.casado(e) ? '<div class="bg-white p-10 text-center text-cg-60 md:col-span-2"><span class="ms text-[36px] block mb-2">group_off</span>Sin familiares registrados.</div>' : ''}
+      <div class="md:col-span-2 bg-ib-10 text-ib-80 text-xs p-3 flex gap-2 anim"><span class="ms text-[18px]">info</span>La edad se calcula automáticamente cada día a partir de la fecha de nacimiento de la partida, así que el estado del seguro siempre está actualizado.</div></div>`,
+    bonos: () => { const ys = [...new Set(bonos.map(b => b.anio))].sort((a, b) => b - a); return `<div class="bg-white p-6"><ol class="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-px before:bg-cg-20 space-y-6">${ys.map(y => { const items = bonos.filter(b => b.anio === y); return `<li class="relative anim"><span class="absolute -left-[22px] top-0.5 w-3 h-3 ${items[0].pendiente ? 'bg-er' : 'bg-ib-60'} ring-4 ring-white"></span><div class="font-semibold mb-2">${y}</div>
+      ${items[0].pendiente ? `<div class="text-sm text-er-tx bg-er-bg/50 p-3 flex items-center gap-2"><span class="ms text-[18px]">inventory_2</span>La carpeta de bonos ${y} está en físico y aún no se ha digitalizado.</div>` : `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.tipo}|${b.anio}|${b.pag}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3"><div class="text-sm font-medium">${b.tipo}</div><div class="mono text-[11px] text-cg-60 mt-1">${App.fmt(b.fecha)}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">description</span>${b.pag}</div></button>`).join('')}</div>`}</li>`; }).join('')}</ol></div>`; },
+    historial: () => { const H = [['upload_file', 'Carga de expediente', `${D.usuario.nombre} subió 2 PDF (15 páginas)`, 'Hoy 09:42'], ['smart_toy', 'Clasificación automática', '8 documentos detectados · 2 con confianza media', 'Hoy 09:42'], ['visibility', 'Consulta', 'Valentina Mendoza vio "Seguro de Vida"', 'Ayer 16:20'], ['edit', 'Dato corregido', 'Fecha de nacimiento de Sofía Pérez confirmada', '14/11/2026'], ['download', 'Descarga', 'Contrato de trabajo descargado con marca de agua', '02/11/2026']];
+      return `<div class="bg-white"><div class="px-5 py-3 bg-cg-10 text-xs text-cg-70 flex items-center gap-2"><span class="ms text-[16px] text-ok-tx">lock</span>Cada consulta, descarga o modificación queda registrada.</div><ul class="divide-y divide-cg-20">${H.map(h => `<li class="flex items-center gap-4 px-5 py-3 anim"><span class="ms text-cg-60">${h[0]}</span><div class="flex-1"><div class="text-sm font-medium">${h[1]}</div><div class="text-xs text-cg-70">${h[2]}</div></div><span class="mono text-[11px] text-cg-60">${h[3]}</span></li>`).join('')}</ul></div>`; }
+  };
+  const show = t => {
+    document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
+    $('panel').innerHTML = P[t](); App.animate($('panel'));
+  };
+  $('tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-t]'); if (b) show(b.dataset.t); });
+  $('panel').addEventListener('click', ev => {
+    const v = ev.target.closest('[data-ver]'); if (v) { const it = s.items[+v.dataset.ver]; App.openDoc(it.key, it.label, fieldsFor(it), e.ci); }
+    const b = ev.target.closest('[data-bono]'); if (b) { const [t, y, p] = b.dataset.bono.split('|'); App.openDoc('vida', `${t} ${y}`, [['Empleado', e.nombre], ['Cédula', e.ci]], p); }
+  });
+  show(App.qs('tab') === 'familia' ? 'familia' : 'docs');
+
+  /* Columna lateral */
+  const alertas = e.hijos.filter(h => App.kidState(h.nac) === 'pronto');
+  $('side').innerHTML = `
+    ${alertas.map(h => `<div class="bg-white anim"><div class="px-4 py-3 bg-wr-bg flex items-center justify-between"><span class="font-semibold text-sm flex items-center gap-2"><span class="ms text-wr-tx">health_and_safety</span>Alerta de seguro</span><span class="mono text-xs font-bold text-wr-tx">${App.days21(h.nac)} DÍAS</span></div>
+      <div class="p-4 space-y-2 text-sm"><div class="font-medium">${h.nombre}</div><div class="text-xs text-cg-70">Cumple 21 años el <strong>${App.fmtD(App.d21(h.nac))}</strong>. A partir de esa fecha cambia su condición en el seguro.</div>
+      <a href="indicadores.html" class="mt-2 h-9 w-full bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center justify-center gap-2"><span class="ms text-[16px]">monitoring</span>Ver indicadores de seguro</a></div></div>`).join('')}
+    <div class="bg-white anim"><div class="px-4 py-3 bg-cg-10 font-semibold text-sm flex items-center gap-2"><span class="ms text-[18px] text-er">assignment_late</span>Pendientes del expediente</div>
+      <div class="p-4">${s.faltan.length + s.rev.length ? `<ul class="space-y-2 text-sm">${[...s.faltan, ...s.rev].map(f => `<li class="flex items-center justify-between gap-2"><span class="truncate">${f.label}</span>${App.chip(f.st)}</li>`).join('')}</ul>
+      <button id="lista" class="mt-4 h-9 w-full bg-cg-10 hover:bg-cg-20 text-sm flex items-center justify-center gap-2"><span class="ms text-[16px]">content_copy</span>Copiar lista para solicitar al empleado</button>` : '<p class="text-sm text-ok-tx flex items-center gap-2"><span class="ms">check_circle</span>No hay pendientes.</p>'}</div></div>
+    <div class="bg-white anim"><div class="px-4 py-3 bg-cg-10 font-semibold text-sm flex items-center gap-2"><span class="ms text-[18px] text-ib-60">payments</span>Bonos registrados</div>
+      <div class="p-4 flex items-baseline justify-between"><span class="text-3xl font-light" data-count="${bonos.filter(b => !b.pendiente).length}">0</span><span class="text-xs text-cg-60">desde ${Math.max(2018, +e.ingreso.slice(0, 4))}</span></div></div>`;
+  const li = $('lista');
+  if (li) li.onclick = () => { const txt = `Documentos pendientes de ${e.nombre}:\n` + [...s.faltan, ...s.rev].map(f => '- ' + f.label).join('\n'); try { navigator.clipboard.writeText(txt); } catch (err) {} App.toast('Lista copiada', 'ok', 'Pégala en un correo o mensaje para el empleado.'); };
+
+  if (App.qs('saved')) setTimeout(() => App.toast('Documentos guardados en el expediente', 'ok', `Completitud actual: ${s.pct}%`), 400);
+})();
+</script>
+</body>
+</html>

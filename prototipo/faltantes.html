@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Documentos faltantes · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="faltantes">
+<main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
+  <section class="bg-white p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4 anim">
+    <div><h1 class="text-3xl font-light tracking-tight">Documentos faltantes</h1><p class="text-sm text-cg-70 mt-1">Qué documento le falta a cada empleado. Las reglas (obligatorio / condicional) se configuran en el catálogo de tipos de documento.</p></div>
+    <button id="exp" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2"><span class="ms text-[18px]">download</span>Exportar lista de faltantes</button>
+  </section>
+
+  <section class="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 gap-3" id="cards"></section>
+
+  <section class="bg-white anim">
+    <div class="p-4 flex flex-wrap items-center gap-3 justify-between">
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="text-xs text-cg-70">Mostrar solo a quienes les falta:</label>
+        <select id="tipo" class="h-9 px-3 bg-cg-10 text-sm min-w-[220px]"><option value="">Cualquier documento</option></select>
+        <label class="flex items-center gap-2 text-xs cursor-pointer"><span id="tg" class="toggle"></span>Incluir “por revisar”</label>
+      </div>
+      <div class="flex items-center gap-4 text-[11px] text-cg-70"><span class="flex items-center gap-1"><span class="ms fill text-ok text-[16px]">check_circle</span>Tiene</span><span class="flex items-center gap-1"><span class="ms fill text-er text-[16px]">cancel</span>Falta</span><span class="flex items-center gap-1"><span class="ms text-wr-tx text-[16px]">schedule</span>Por revisar</span><span class="flex items-center gap-1"><span class="ms text-cg-50 text-[16px]">remove</span>No aplica</span></div>
+    </div>
+    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[1100px]">
+      <thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-12" id="th"></tr></thead>
+      <tbody id="tb" class="divide-y divide-cg-20"></tbody></table></div>
+    <div class="px-4 py-3 bg-cg-10 text-xs text-cg-70" id="foot"></div>
+  </section>
+</div></main>
+
+<script src="assets/data.js"></script><script src="assets/shell.js"></script>
+<script>
+(function () {
+  const D = DATA, $ = id => document.getElementById(id);
+  const T = D.tiposDocumento, E = D.empleados.filter(e => e.estado === 'Activo');
+  let tipo = App.qs('tipo') || '', inclRev = false;
+  $('tipo').innerHTML += T.map(t => `<option value="${t.key}">${t.nombre}</option>`).join('');
+  $('tipo').value = tipo;
+
+  const ICON = { ok: '<span class="ms fill text-ok">check_circle</span>', falta: '<span class="ms fill text-er">cancel</span>', rev: '<span class="ms text-wr-tx">schedule</span>', na: '<span class="ms text-cg-30">remove</span>' };
+  $('cards').innerHTML = T.map(t => {
+    const ap = E.filter(e => App.cell(e, t.key) !== 'na'), ok = ap.filter(e => App.cell(e, t.key) === 'ok').length, f = ap.filter(e => App.cell(e, t.key) === 'falta').length, p = ap.length ? Math.round(ok / ap.length * 100) : 100;
+    return `<button data-t="${t.key}" class="lift anim text-left bg-white p-4 ${tipo === t.key ? 'ring-2 ring-ib-60' : ''}"><div class="flex items-center gap-2 mb-2"><span class="ms text-[18px] text-ib-60">${t.icon}</span><span class="text-xs font-medium truncate">${t.corto}</span></div>
+      <div class="flex items-baseline gap-1"><span class="text-2xl font-light">${p}%</span><span class="text-[11px] text-cg-60">completo</span></div><div class="h-1.5 bg-cg-10 mt-2"><div class="bar h-full" style="background:${App.pctColor(p)}" data-w="${p}"></div></div><div class="text-[11px] mt-2 ${f ? 'text-er-tx' : 'text-ok-tx'}">${f ? `Faltan ${f}` : 'Sin faltantes'}</div></button>`;
+  }).join('');
+
+  $('th').innerHTML = `<th class="px-4 text-left sticky left-0 bg-[#ececec] z-10">Empleado</th>${T.map(t => `<th class="px-2 text-center ${tipo === t.key ? 'bg-ib-20/60 text-ib-80' : ''}"><div class="flex flex-col items-center gap-0.5"><span class="ms text-[16px]">${t.icon}</span><span class="normal-case tracking-normal font-medium">${t.corto}</span></div></th>`).join('')}<th class="px-4 text-left">Completitud</th>`;
+
+  const render = () => {
+    const bad = s => s === 'falta' || (inclRev && s === 'rev');
+    // Sin filtro: todos los empleados. Con filtro: solo a quienes les falta ese documento.
+    const list = tipo ? E.filter(e => bad(App.cell(e, tipo))) : E;
+    $('tb').innerHTML = list.map(e => { const s = App.stats(e); return `<tr class="anim hover:bg-cg-10 cursor-pointer group" onclick="location.href='expediente.html?id=${e.id}'">
+      <td class="px-4 py-2.5 sticky left-0 bg-white group-hover:bg-cg-10 z-10"><div class="font-medium text-sm group-hover:text-ib-60">${e.nombre}</div><div class="mono text-[11px] text-cg-60">${e.ci}</div></td>
+      ${T.map(t => { const c = App.cell(e, t.key); return `<td class="text-center ${tipo === t.key ? 'bg-ib-10/70' : ''}" title="${t.nombre}: ${{ ok: 'Tiene', falta: 'Falta', rev: 'Por revisar', na: 'No aplica' }[c]}">${ICON[c]}</td>`; }).join('')}
+      <td class="px-4 py-2.5 w-44"><div class="flex items-center gap-2"><div class="h-1.5 bg-cg-10 flex-1"><div class="bar h-full" style="background:${App.pctColor(s.pct)}" data-w="${s.pct}"></div></div><span class="mono text-xs w-9 text-right">${s.pct}%</span></div></td></tr>`; }).join('') || '<tr><td colspan="10" class="py-14 text-center text-cg-60"><span class="ms fill text-ok text-[40px] block mb-1">task_alt</span>Ningún empleado tiene ese documento pendiente.</td></tr>';
+    $('foot').innerHTML = `Mostrando <strong>${list.length}</strong> empleados activos${tipo ? ` a los que les falta <strong>${App.tipo(tipo).nombre}</strong>` : ''} (datos de ejemplo).`;
+    App.animate($('tb'));
+  };
+  $('tipo').addEventListener('change', () => { location.search = $('tipo').value ? '?tipo=' + $('tipo').value : ''; });
+  $('cards').addEventListener('click', ev => { const b = ev.target.closest('[data-t]'); if (b) { location.search = b.dataset.t === tipo ? '' : '?tipo=' + b.dataset.t; } });
+  $('tg').onclick = () => { inclRev = !inclRev; $('tg').classList.toggle('on', inclRev); render(); };
+  $('exp').onclick = () => App.toast('Faltantes.xlsx generado', 'ok', 'Una fila por empleado con la lista de documentos que le faltan.');
+  render();
+})();
+</script>
+</body>
+</html>

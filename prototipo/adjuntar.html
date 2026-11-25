@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Adjuntar documentos · Expedientes RRHH</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
+<link rel="stylesheet" href="assets/app.css"/>
+</head>
+<body data-page="adjuntar">
+<main id="main"><div class="p-6 pb-28 space-y-4 max-w-[1600px]">
+  <nav class="flex items-center gap-1.5 text-xs text-cg-70 anim"><a href="empleados.html" class="hover:text-ib-60">Empleados</a><span class="ms text-[14px]">chevron_right</span><a id="bc-emp" class="hover:text-ib-60"></a><span class="ms text-[14px]">chevron_right</span><span class="text-ib-60 font-medium">Adjuntar documentos</span></nav>
+
+  <section class="bg-white p-6 anim">
+    <div class="text-[11px] uppercase tracking-wider text-ib-60 font-semibold mb-1">Digitalización de expediente</div>
+    <h1 class="text-3xl font-light tracking-tight">Adjuntar documentos</h1>
+    <p class="text-sm text-cg-70 mt-1">Sube 1 o 2 PDF con el expediente escaneado de <strong id="emp-name"></strong>. El sistema identifica cada documento y lo separa automáticamente.</p>
+  </section>
+
+  <div class="bg-[#edf9f0] text-[#0e6027] p-4 flex items-start gap-3 anim"><span class="ms">verified_user</span><div class="text-sm"><strong>Procesamiento 100% local.</strong> La lectura de los documentos se hace en el servidor interno de la empresa. Ningún archivo ni dato sale de la organización.</div></div>
+
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+    <div class="xl:col-span-5 space-y-4">
+      <label id="drop" class="anim block bg-white p-8 text-center cursor-pointer outline-2 outline-dashed outline-ib-60 -outline-offset-4 hover:bg-ib-10 transition-colors group">
+        <div class="w-14 h-14 bg-ib-10 text-ib-60 mx-auto flex items-center justify-center mb-4 group-hover:scale-110 transition-transform"><span class="ms text-[32px]">upload_file</span></div>
+        <div class="font-semibold">Arrastra aquí 1 o 2 PDF del expediente</div>
+        <div class="text-xs text-cg-70 mt-1">o haz clic para buscarlos en tu computadora</div>
+        <input id="file" type="file" accept="application/pdf" multiple class="hidden"/>
+      </label>
+      <button id="demo" class="anim w-full text-sm text-ib-60 hover:underline flex items-center justify-center gap-1"><span class="ms text-[16px]">science</span>Usar los PDF de ejemplo</button>
+
+      <div class="bg-white anim">
+        <div class="px-4 py-2.5 bg-cg-20/70 flex items-center justify-between"><span class="text-[11px] uppercase tracking-wider font-semibold">Archivos cargados</span><span id="tot" class="mono text-xs text-ib-60 font-semibold"></span></div>
+        <div id="files" class="p-4 space-y-3"><p class="text-sm text-cg-60 text-center py-4">Aún no hay archivos.</p></div>
+      </div>
+
+      <div class="bg-white p-4 anim text-xs text-cg-70 space-y-2">
+        <div class="font-semibold text-cg-100 text-sm mb-1 flex items-center gap-2"><span class="ms text-[18px] text-ib-60">tips_and_updates</span>Recomendaciones de escaneo</div>
+        <div class="flex gap-2"><span class="ms text-[15px] text-ok">check</span>300 DPI, escala de grises (color si hay sellos importantes).</div>
+        <div class="flex gap-2"><span class="ms text-[15px] text-ok">check</span>No cortar un documento entre el PDF 1 y el PDF 2.</div>
+        <div class="flex gap-2"><span class="ms text-[15px] text-ok">check</span>Un solo empleado por PDF.</div>
+      </div>
+    </div>
+
+    <div class="xl:col-span-7 space-y-4">
+      <div class="bg-white p-5 anim">
+        <div class="flex items-center justify-between mb-4"><h2 class="font-semibold flex items-center gap-2"><span class="ms text-ib-60">document_scanner</span>Procesamiento</h2><span id="status" class="px-2 py-0.5 bg-cg-10 text-cg-70 mono text-xs">En espera</span></div>
+        <div class="space-y-4" id="steps"></div>
+      </div>
+      <div class="bg-white p-5 anim">
+        <div class="flex items-center justify-between mb-3 gap-3 flex-wrap"><div><h2 class="font-semibold">Páginas</h2><p class="text-xs text-cg-70">Cada página se lee y se clasifica en tiempo real.</p></div>
+          <div class="flex gap-1.5 text-[11px] font-semibold"><span class="px-2 py-0.5 bg-ok-bg text-ok-tx">≥ 90% Seguro</span><span class="px-2 py-0.5 bg-wr-bg text-wr-tx">60–89% Revisar</span><span class="px-2 py-0.5 bg-er-bg text-er-tx">&lt; 60% No reconocido</span></div></div>
+        <div id="strip" class="bg-cg-10 p-4 grid grid-cols-3 sm:grid-cols-5 gap-3 min-h-[200px]"><div class="col-span-full flex flex-col items-center justify-center text-cg-60 text-sm"><span class="ms text-[36px] mb-1">auto_stories</span>Las páginas aparecerán aquí al procesar.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="fixed bottom-0 left-0 lg:left-60 right-0 h-16 bg-white shadow-[0_-2px_8px_rgba(0,0,0,.08)] z-40 px-6 flex items-center justify-between gap-4">
+    <div id="sum" class="text-sm text-cg-70">Agrega los PDF para comenzar.</div>
+    <div class="flex gap-2">
+      <a id="cancel" class="h-10 px-4 bg-cg-20 hover:bg-cg-30 text-sm flex items-center gap-2"><span class="ms text-[18px]">close</span>Cancelar</a>
+      <button id="go" disabled class="h-10 px-5 bg-ib-60 hover:bg-ib-hover disabled:bg-cg-30 disabled:cursor-not-allowed text-white text-sm font-semibold flex items-center gap-3 transition-colors"><span id="go-t">Procesar documentos</span><span class="ms text-[18px]">arrow_forward</span></button>
+    </div>
+  </div>
+</div></main>
+
+<script src="assets/data.js"></script><script src="assets/shell.js"></script>
+<script>
+(function () {
+  const D = DATA, $ = id => document.getElementById(id);
+  const e = App.emp(App.qs('id')) || App.emp('IBM-0482');
+  $('bc-emp').textContent = e.nombre; $('bc-emp').href = 'expediente.html?id=' + e.id; $('cancel').href = 'expediente.html?id=' + e.id;
+  $('emp-name').textContent = e.nombre;
+
+  let files = [], state = 'idle';
+  const STEPS = [['Lectura de páginas (OCR local)', 'Convierte cada página escaneada en texto'], ['Identificación de documentos', 'Compara el texto con las palabras clave de cada tipo'], ['Extracción de datos', 'Cédulas, nombres y fechas de nacimiento']];
+  $('steps').innerHTML = STEPS.map((s, i) => `<div><div class="flex items-center justify-between text-sm mb-1.5"><div class="flex items-center gap-2"><span id="n${i}" class="w-5 h-5 bg-cg-20 text-cg-70 mono text-xs font-bold flex items-center justify-center transition-colors">${i + 1}</span><span class="font-medium">${s[0]}</span><span class="text-xs text-cg-60 hidden md:inline">· ${s[1]}</span></div><span id="p${i}" class="mono text-xs text-cg-60">0%</span></div><div class="h-2 bg-cg-10"><div id="b${i}" class="h-full bg-ib-60" style="width:0;transition:width .25s linear"></div></div></div>`).join('');
+
+  const renderFiles = () => {
+    $('files').innerHTML = files.map((f, i) => `<div class="bg-cg-10 p-3 anim"><div class="flex items-center gap-3"><div class="w-9 h-9 bg-er-bg text-er flex items-center justify-center shrink-0"><span class="ms">picture_as_pdf</span></div><div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${App.esc(f.nombre)}</div><div class="mono text-[11px] text-cg-60">PDF ${i + 1} · ${f.paginas} páginas · ${f.mb} MB</div></div>${state === 'idle' ? `<button data-rm="${i}" class="p-1 text-cg-60 hover:text-er"><span class="ms text-[18px]">delete</span></button>` : '<span class="ms text-ok fill">check_circle</span>'}</div><div class="h-1 bg-cg-20 mt-2"><div class="bar h-full bg-ib-60" data-w="100"></div></div></div>`).join('') || '<p class="text-sm text-cg-60 text-center py-4">Aún no hay archivos.</p>';
+    const p = files.reduce((a, f) => a + f.paginas, 0);
+    $('tot').textContent = files.length ? `${files.length} de 2 · ${p} páginas` : '';
+    $('go').disabled = !files.length || state === 'run';
+    $('sum').innerHTML = files.length ? `<strong class="text-cg-100">${p} páginas</strong> listas para procesar` : 'Agrega los PDF para comenzar.';
+    App.animate($('files'));
+  };
+  const add = list => {
+    if (state !== 'idle') return;
+    [...list].forEach((f, i) => { if (files.length < 2) files.push({ nombre: f.name, paginas: D.demoArchivos[files.length].paginas, mb: f.size ? (f.size / 1048576).toFixed(1) : D.demoArchivos[files.length].mb }); });
+    if (list.length + files.length > 2 && files.length === 2) App.toast('Máximo 2 PDF por carga', 'wr');
+    renderFiles();
+  };
+  $('file').addEventListener('change', ev => add(ev.target.files));
+  const drop = $('drop');
+  ['dragover', 'dragenter'].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.add('bg-ib-10'); }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('bg-ib-10')));
+  drop.addEventListener('drop', ev => { ev.preventDefault(); add(ev.dataTransfer.files); });
+  $('demo').onclick = () => { files = []; add(D.demoArchivos.map(f => ({ name: f.nombre, size: 0 }))); };
+  $('files').addEventListener('click', ev => { const b = ev.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); renderFiles(); } });
+
+  /* Simulación del procesamiento */
+  const pageInfo = [];
+  D.demoGrupos.forEach(g => g.pages.forEach((p, i) => pageInfo[p] = { g, i }));
+  const total = 15;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const progress = (i, pct) => { $('b' + i).style.width = pct + '%'; $('p' + i).textContent = Math.round(pct) + '%'; };
+  const stepOn = (i, done) => { const n = $('n' + i); n.className = `w-5 h-5 ${done ? 'bg-ok-bg text-ok-tx' : 'bg-ib-60 text-white'} mono text-xs font-bold flex items-center justify-center transition-colors`; n.innerHTML = done ? '<span class="ms text-[14px]">check</span>' : i + 1; if (done) { $('b' + i).classList.replace('bg-ib-60', 'bg-ok'); $('p' + i).className = 'mono text-xs text-ok-tx font-semibold'; } };
+
+  const run = async () => {
+    state = 'run'; renderFiles();
+    $('status').className = 'px-2 py-0.5 bg-ib-10 text-ib-70 mono text-xs'; $('status').innerHTML = '<span class="ms text-[13px] animate-spin">progress_activity</span> Procesando';
+    $('strip').innerHTML = '';
+    stepOn(0);
+    for (let p = 1; p <= total; p++) {
+      $('strip').insertAdjacentHTML('beforeend', `<div id="pg${p}" class="pop bg-white p-1.5 flex flex-col"><div class="relative overflow-hidden">${App.thumb(pageInfo[p].g.tipo, 'w-full h-28')}<div class="scanline"></div></div><div class="mt-1.5 flex items-center justify-between"><span class="mono text-[10px] text-cg-60">Pág. ${String(p).padStart(2, '0')}</span><span class="text-[10px] text-cg-50" data-lbl>Leyendo…</span></div><div class="text-[11px] font-semibold truncate h-4" data-name></div></div>`);
+      progress(0, p / total * 100);
+      await sleep(170);
+      document.querySelector(`#pg${p} .scanline`).remove();
+    }
+    stepOn(0, true); stepOn(1);
+    for (let p = 1; p <= total; p++) {
+      const { g, i } = pageInfo[p], el = $('pg' + p), c = g.conf;
+      const cls = c >= 90 ? 'bg-ok-bg text-ok-tx' : c >= 60 ? 'bg-wr-bg text-wr-tx' : 'bg-er-bg text-er-tx';
+      el.querySelector('[data-lbl]').outerHTML = `<span class="pop mono text-[10px] px-1 font-bold ${cls}">${c}%</span>`;
+      el.querySelector('[data-name]').textContent = (g.tipo ? App.tipo(g.tipo).corto : 'Sin clasificar') + (g.pages.length > 1 ? ` (${i + 1}/${g.pages.length})` : '');
+      if (c < 90) el.classList.add('ring-2', c >= 60 ? 'ring-wr' : 'ring-er');
+      progress(1, p / total * 100);
+      await sleep(110);
+    }
+    stepOn(1, true); stepOn(2);
+    for (let k = 0; k <= 20; k++) { progress(2, k * 5); await sleep(45); }
+    stepOn(2, true);
+    state = 'done'; renderFiles();
+    const docs = D.demoGrupos.filter(g => g.tipo).length, med = D.demoGrupos.filter(g => g.tipo && g.conf < 90).length;
+    $('status').className = 'px-2 py-0.5 bg-ok-bg text-ok-tx mono text-xs'; $('status').textContent = 'Completado';
+    $('sum').innerHTML = `<span class="flex flex-wrap gap-2 items-center"><span class="px-2 py-0.5 bg-ok-bg text-ok-tx font-semibold text-xs">${docs} documentos detectados</span><span class="px-2 py-0.5 bg-wr-bg text-wr-tx font-semibold text-xs">${med} por confirmar</span><span class="px-2 py-0.5 bg-er-bg text-er-tx font-semibold text-xs">1 página sin reconocer</span></span>`;
+    $('go-t').textContent = 'Continuar a revisión'; $('go').disabled = false;
+    App.toast('Procesamiento completado', 'ok', `${total} páginas leídas en el servidor local.`);
+  };
+  $('go').onclick = () => { if (state === 'idle') run(); else if (state === 'done') location.href = 'revision.html?id=' + e.id; };
+})();
+</script>
+</body>
+</html>
