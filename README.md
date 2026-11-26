@@ -35,7 +35,25 @@ ProyectoRRHHexpedientes/
 └── prototipo/          maqueta estática original (solo para presentaciones)
 ```
 
-## Arrancar
+## Instalar en una computadora nueva
+
+Requisitos: Python 3.11 o superior y PostgreSQL 16 o superior. Luego:
+
+```
+git clone https://github.com/mafersuarez18/ProyectoRRHHExpediente.git
+cd ProyectoRRHHExpediente
+powershell -ExecutionPolicy Bypass -File backend\instalar.ps1
+```
+
+El instalador pide la clave de `postgres` y deja todo listo: base de datos, demo, pruebas y acceso directo. Para hacerlo con Claude Code, ver [INSTALAR_CON_CLAUDE.md](INSTALAR_CON_CLAUDE.md).
+
+## Uso diario
+
+- **Abrir:** acceso directo **"Expedientes RRHH"** del escritorio ([backend/abrir.vbs](backend/abrir.vbs)). Si el servidor está apagado, lo enciende en segundo plano. Para volver a crear el acceso directo: `powershell -ExecutionPolicy Bypass -File backend\crear_acceso_directo.ps1`.
+- **Apagar:** `backend\detener.bat`.
+- **Registro del servidor:** `backend\logs\servidor.log`.
+
+## Arrancar manualmente (alternativa)
 
 1. Instale Python 3.11 o superior.
 2. Haga doble clic en `backend/iniciar.bat`. La primera vez instala las dependencias.
