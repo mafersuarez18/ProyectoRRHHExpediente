@@ -3,4 +3,4 @@ REM Apaga el servidor de Expedientes RRHH (el que quedo encendido en segundo pla
 for /f "tokens=5" %%p in ('netstat -ano ^| findstr "127.0.0.1:8000" ^| findstr LISTENING') do (
   taskkill /PID %%p /T /F >nul 2>&1 && echo Servidor detenido.
 )
-timeout /t 2 >nul
+"%SystemRoot%\System32\timeout.exe" /t 2 >nul

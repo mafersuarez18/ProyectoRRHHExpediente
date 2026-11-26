@@ -11,7 +11,8 @@ ORDEN_ESTADO = {"ok": 2, "rev": 1, "falta": 0}
 
 
 def es_casado(e: Empleado) -> bool:
-    return (e.estado_civil or "").lower().startswith("casad")
+    """Exige el acta de matrimonio si el estado civil es casado(a) O si tiene un cónyuge registrado."""
+    return (e.estado_civil or "").lower().startswith("casad") or any(f.parentesco == "conyuge" for f in e.familiares)
 
 
 def _mejor(docs: list[Documento]) -> str:

@@ -188,7 +188,9 @@ App.ready(async D => {
       if (!body.fecha_nacimiento) body.fecha_nacimiento = null;
       try {
         await App.api(`/api/empleados/${enc}/familiares${f ? '/' + f.id : ''}`, { method: f ? 'PATCH' : 'POST', body });
-        App.closeDrawer(); App.toast('Datos familiares guardados', 'ok'); refrescar();
+        App.closeDrawer();
+        if (conyuge && !f) App.toast('Cónyuge registrado', 'ok', e.cells.matrimonio === 'na' || !e.cells.matrimonio ? 'Ahora el expediente exige el acta de matrimonio.' : ''); else App.toast('Datos familiares guardados', 'ok');
+        refrescar();
       } catch (err) {}
     };
     const del = ov.querySelector('#ff-del');

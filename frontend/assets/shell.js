@@ -76,7 +76,7 @@
   };
   App.buscarEmp = (q, lista = D.empleados) => lista.filter(e => !q || App.coincide(`${e.nombre} ${e.ci} ${e.id} ${e.cargo} ${e.area}`, q));
   App.tipo = k => D.tiposDocumento.find(t => t.key === k);
-  App.casado = e => /^casad/i.test(e.civil);
+  App.casado = e => /^casad/i.test(e.civil) || !!e.conyuge;
   App.saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
   App.hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 

@@ -148,3 +148,42 @@ def test_revision_envia_pagina_a_complemento(client, ejemplos):
     assert res["complementos"] == 1
     comps = client.get("/api/empleados/IBM-0355/complementos").json()
     assert comps[0]["titulo"] == "Croquis a mano" and comps[0]["origen"] == "PDF 1 · pág. 4"
+
+
+def test_conyuge_registrado_exige_acta(client):
+    e = client.get("/api/empleados/IBM-0640").json()  # soltera, sin cónyuge
+    assert e["cells"]["matrimonio"] == "na"
+    r = client.post("/api/empleados/IBM-0640/familiares", json={"parentesco": "conyuge", "nombre": "Pedro Gómez", "cedula": "V-15.000.111"})
+    assert r.status_code == 201
+    e = client.get("/api/empleados/IBM-0640").json()
+    assert e["cells"]["matrimonio"] == "falta" and any(i["key"] == "matrimonio" for i in e["items"])
+    client.delete(f"/api/empleados/IBM-0640/familiares/{r.json()['id']}")
+    assert client.get("/api/empleados/IBM-0640").json()["cells"]["matrimonio"] == "na"
+
+
+def test_cedula_de_familiar_no_se_toma_como_del_empleado(client, tmp_path):
+    from fpdf import FPDF
+    d = FPDF()
+    for lineas in (["CEDULA DE IDENTIDAD", "Republica Bolivariana de Venezuela", "V-12.345.678", "Nombres: Maria Alejandra"],
+                   ["CEDULA DE IDENTIDAD", "Republica Bolivariana de Venezuela", "V-31.222.333", "Nombres: Sofia Perez Silva",
+                    "Fecha de nacimiento: 02/06/2011"],
+                   ["CEDULA DE IDENTIDAD", "Republica Bolivariana de Venezuela", "V-11.890.342", "Nombres: Carlos Silva"]):
+        d.add_page(); d.set_font("Helvetica", size=12)
+        for l in lineas:
+            d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "cedulas.pdf"
+    d.output(str(ruta))
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0482"}, files=[("archivos", ("cedulas.pdf", open(ruta, "rb"), "application/pdf"))])
+    g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
+    assert [x["tipo"] for x in g] == ["cedula", "hijos", "cedula"]
+    assert g[0]["conf"] >= 80 and "nota" in g[1]
+    hijo = g[1]
+    assert dict(hijo["fields"])["Cédula del hijo"] == "V-31.222.333"
+    assert dict(hijo["fields"])["Fecha de nacimiento"] == "02/06/2011"
+    assert hijo["familiar_id"] is not None  # vinculada a Sofía por el nombre
+    assert g[2]["conf"] <= 60 and "cónyuge" in g[2]["nota"]
+    # al confirmar, la cédula queda guardada en el hijo
+    grupos = [dict(x, confirmado=True) for x in g]
+    client.post(f"/api/cargas/{r.json()['id']}/confirmar", json={"grupos": grupos})
+    sofia = next(h for h in client.get("/api/empleados/IBM-0482").json()["hijos"] if h["id"] == hijo["familiar_id"])
+    assert sofia["ci"] == "V-31.222.333"
