@@ -67,6 +67,14 @@
   App.antig = iso => { if (!iso) return '—'; const b = App.parse(iso), t = App.today(); let m = (t.getFullYear() - b.getFullYear()) * 12 + t.getMonth() - b.getMonth(); if (t.getDate() < b.getDate()) m--; return `${Math.floor(m / 12)}a ${m % 12}m`; };
   App.initials = n => { const p = n.split(' ').filter(Boolean); return (p[0][0] + (p.length >= 4 ? p[2][0] : p[p.length - 1][0])).toUpperCase(); };
   App.emp = id => D.empleados.find(e => e.id === id);
+  /** Texto en minúsculas y sin acentos, para comparar ("María" = "maria") */
+  App.norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  /** ¿El texto contiene todas las palabras buscadas? Sin importar acentos, orden ni puntos de la cédula. */
+  App.coincide = (texto, q) => {
+    const t = App.norm(texto), dig = String(texto).replace(/\D/g, '');
+    return App.norm(q).split(/\s+/).filter(Boolean).every(w => t.includes(w) || (/\d/.test(w) && w.replace(/\D/g, '').length >= 3 && dig.includes(w.replace(/\D/g, ''))));
+  };
+  App.buscarEmp = (q, lista = D.empleados) => lista.filter(e => !q || App.coincide(`${e.nombre} ${e.ci} ${e.id} ${e.cargo} ${e.area}`, q));
   App.tipo = k => D.tiposDocumento.find(t => t.key === k);
   App.casado = e => /^casad/i.test(e.civil);
   App.saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
@@ -231,7 +239,12 @@
     document.body.insertAdjacentHTML('afterbegin', header + aside);
     const main = document.getElementById('main');
     if (main) main.classList.add('lg:ml-60', 'pt-12', 'min-h-screen');
-    document.getElementById('gsearch').addEventListener('submit', e => { e.preventDefault(); const q = e.target.q.value.trim(); location.href = 'empleados.html' + (q ? '?q=' + encodeURIComponent(q) : ''); });
+    document.getElementById('gsearch').addEventListener('submit', e => {
+      e.preventDefault();
+      const q = e.target.q.value.trim(), m = q ? App.buscarEmp(q) : [];
+      // Un solo resultado: ir directo al expediente
+      location.href = m.length === 1 ? 'expediente.html?id=' + encodeURIComponent(m[0].id) : 'empleados.html' + (q ? '?q=' + encodeURIComponent(q) : '');
+    });
     document.getElementById('btn-salir').onclick = async () => { try { await App.api('/api/auth/logout', { method: 'POST', quiet: true }); } catch (e) {} App.salir(); };
     if (u.rol !== 'admin') document.querySelectorAll('aside a[href="configuracion.html"]').forEach(a => a.hidden = true);
     App.updateBadge();
@@ -262,7 +275,7 @@
 
   /* Selector de empleado para "Adjuntar documentos" */
   App.pickEmployee = () => {
-    const list = q => D.empleados.filter(e => !q || (e.nombre + e.ci + e.id).toLowerCase().includes(q.toLowerCase())).map(e => `<a href="adjuntar.html?id=${e.id}" class="flex items-center gap-3 p-3 hover:bg-cg-10 border-b border-cg-20"><div class="w-9 h-9 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(e.nombre)}</div><div class="flex-1"><div class="text-sm font-medium">${e.nombre}</div><div class="mono text-xs text-cg-60">${e.ci} · ${e.id}</div></div><span class="ms text-cg-50">chevron_right</span></a>`).join('');
+    const list = q => App.buscarEmp(q).map(e => `<a href="adjuntar.html?id=${encodeURIComponent(e.id)}" class="flex items-center gap-3 p-3 hover:bg-cg-10 border-b border-cg-20"><div class="w-9 h-9 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(e.nombre)}</div><div class="flex-1"><div class="text-sm font-medium">${App.esc(e.nombre)}</div><div class="mono text-xs text-cg-60">${App.esc(e.ci)} · ${App.esc(e.id)}</div></div><span class="ms text-cg-50">chevron_right</span></a>`).join('');
     const ov = App.drawer('Adjuntar documentos · Elegir empleado', `<p class="text-sm text-cg-70 mb-3">Los documentos se cargan siempre desde el expediente de un empleado.</p><input id="pk" class="w-full h-10 px-3 bg-cg-10 text-sm mb-3" placeholder="Buscar por nombre, cédula o N° de empleado…"/><div id="pkl">${list('')}</div>`);
     const i = ov.querySelector('#pk'); i.focus(); i.addEventListener('input', () => ov.querySelector('#pkl').innerHTML = list(i.value));
   };

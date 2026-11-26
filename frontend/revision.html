@@ -62,7 +62,7 @@ App.ready(async D => {
   let sel = { g: G[0].id, p: G[0].pages[0] }, zoom = 1, rot = 0, first = true;
   const pageOf = p => G.find(g => g.pages.includes(p));
   const range = g => g.pages.length > 1 ? `Págs ${g.pages[0]}–${g.pages[g.pages.length - 1]}` : `Pág ${g.pages[0]}`;
-  const opts = cur => `<option value="">Elegir tipo de documento…</option>${App.tiposActivos().map(t => `<option value="${t.key}" ${cur === t.key ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}<option value="__descartar">Descartar página (no pertenece al expediente)</option>`;
+  const opts = cur => `<option value="">Elegir tipo de documento…</option>${App.tiposActivos().map(t => `<option value="${t.key}" ${cur === t.key ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}<option value="__complemento" ${cur === '__complemento' ? 'selected' : ''}>Carpeta de complemento (documentos varios)</option><option value="__descartar">Descartar página (no pertenece al expediente)</option>`;
   const img = (n, w = 900) => App.url(`/api/cargas/${carga.id}/pagina/${n}.png?ancho=${w}`);
   const faltantes = e.items.filter(i => i.st === 'falta' && i.hijo_id == null).map(i => App.tipo(i.key)).filter(Boolean);
   const esHijo = k => (App.tipo(k) || {}).regla === 'por_hijo';
@@ -135,6 +135,12 @@ App.ready(async D => {
     const s = ev.target.closest('[data-type]'); if (!s) return;
     const g = G.find(x => x.id === s.dataset.type), v = s.value;
     if (v === '__descartar') { g.discarded = true; g.ok = true; App.toast('Página descartada', 'info'); }
+    else if (v === '__complemento') {
+      g.tipo = v; g.label = 'Carpeta de complemento';
+      const t = (g.fields.find(f => f[0] === 'Título') || [, ''])[1];
+      g.fields = [['Título', t], ['Descripción', '']]; g.ok = true;
+      App.toast('Irá a la carpeta de complemento', 'info', 'Escriba un título para encontrarlo luego.');
+    }
     else if (v) {
       const antes = g.tipo; g.tipo = v; g.label = App.tipo(v).nombre;
       if (antes !== v) { const viejos = Object.fromEntries(g.fields); g.fields = camposDe(v).map(([c]) => [c, viejos[c] || '']); }
@@ -161,7 +167,7 @@ App.ready(async D => {
     $('save').disabled = true; $('save-t').textContent = 'Guardando…';
     try {
       const r = await App.api(`/api/cargas/${carga.id}/confirmar`, { body: { grupos: G.map(g => ({ tipo: g.tipo, pages: g.pages, fields: g.fields, conf: g.conf, nota: g.nota || '', familiar_id: g.familiar_id || null, confirmado: g.ok && !g.discarded, descartar: g.discarded })) } });
-      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
+      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.complementos ? ` · ${r.complementos} a complemento` : ''}${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
       setTimeout(() => location.href = `expediente.html?id=${enc}&saved=1`, 600);
     } catch (err) { $('save').disabled = false; summary(); }
   };

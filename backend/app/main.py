@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIR, VERSION
 from .db import SessionLocal, crear_tablas
-from .routers import auth, bonos, configuracion, datos, documentos, empleados, reportes
+from .routers import auth, bonos, complementos, configuracion, datos, documentos, empleados, reportes
 from .seed import sembrar_base
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -58,7 +58,7 @@ async def _valor(_: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
-for r in (auth, datos, empleados, documentos, bonos, configuracion, reportes):
+for r in (auth, datos, empleados, documentos, complementos, bonos, configuracion, reportes):
     app.include_router(r.router)
 
 

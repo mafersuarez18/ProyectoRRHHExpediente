@@ -25,9 +25,12 @@ TIPOS = [
     ("riesgo", "Notificación de Riesgo Laboral", "Riesgo laboral", "health_and_safety", "obligatorio", "1–2",
      ["Notificación de riesgos", "LOPCYMAT", "INPSASEL"], ["Fecha"], ""),
     ("rutagrama", "Rutagrama", "Rutagrama", "route", "obligatorio", "1",
-     ["Rutagrama", "trayecto", "domicilio"], ["Dirección"], ""),
+     ["Rutagrama", "recorrido habitual del trabajador", "trayecto", "domicilio"], ["Dirección"], ""),
     ("vida", "Seguro de Vida", "Seguro de Vida", "shield", "obligatorio", "1–5",
      ["Póliza", "Seguro de vida", "beneficiarios"], ["Beneficiarios"], "Paquete Seguro de Vida"),
+    # Opcional: solo cuenta si el empleado está inscrito en el plan (cambiar a "obligatorio" en Configuración si aplica a todos)
+    ("acciones", "Acciones de IBM", "Acciones IBM", "trending_up", "opcional", "1–3",
+     ["Employees Stock Purchase Plan"], ["Fecha"], ""),
     ("matrimonio", "Acta de matrimonio", "Acta matrimonio", "favorite", "casado", "1–2",
      ["Acta de matrimonio", "Registro Civil", "contrayentes"], ["Nombre del cónyuge", "Cédula del cónyuge", "Fecha"], "Paquete Seguro de Vida"),
     ("hijos", "Partida de nacimiento / CI de hijo", "Partidas hijos", "family_restroom", "por_hijo", "1",

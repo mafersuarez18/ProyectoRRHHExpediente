@@ -91,6 +91,19 @@ Reglas del clasificador ([clasificador.py](backend/app/services/clasificador.py)
 - Los datos (cédulas, fechas, "Campo: valor") se extraen con expresiones regulares.
 - Nada se guarda sin que una persona lo confirme. Lo que no se confirma va a la **Bandeja de revisión**.
 
+Si se cambia el catálogo por defecto en `app/seed.py` (tipos o palabras clave nuevas), aplíquelo a una base que ya existe con:
+
+```
+cd backend
+.venv\Scripts\python tools\actualizar_catalogo.py
+```
+
+Este comando también crea las tablas nuevas. Solo agrega cosas: no borra ni modifica lo que se haya editado en Configuración.
+
+## Carpeta de complemento
+
+Cada empleado tiene una pestaña **Complemento** para documentos varios (constancias, cartas, certificados…), en PDF, JPG o PNG. Estos documentos no se clasifican ni cuentan para la completitud. En la revisión de una carga también se puede mandar una página a esta carpeta.
+
 ## Pruebas
 
 ```
@@ -132,4 +145,5 @@ La documentación interactiva de todos los endpoints está en http://127.0.0.1:8
 - [ ] Alembic para migraciones cuando haya datos reales.
 - [ ] En la pantalla de revisión: mover una página de un documento a otro (hoy solo se puede cambiar el tipo o descartar).
 - [ ] Copiar Tailwind y las fuentes al servidor para que el frontend funcione sin internet (hoy se cargan de un CDN).
+- [ ] Borrar la carpeta `prototipo/` cuando ya no se usen las presentaciones sin servidor (queda en el historial de git).
 - [ ] Publicarlo en la red interna (hoy escucha solo en `127.0.0.1`). Para eso: `--host 0.0.0.0` detrás de HTTPS (IIS o nginx).

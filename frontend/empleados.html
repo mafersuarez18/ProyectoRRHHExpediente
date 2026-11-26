@@ -84,7 +84,7 @@ App.ready(async D => {
     const q = $('q').value.trim().toLowerCase(), fe = $('f-estado').value, fc = $('f-comp').value, fv = $('f-civil').value, fh = $('f-hijos').value;
     const list = D.empleados.filter(e => {
       const s = App.stats(e), ks = e.hijos.map(h => App.kidState(h.nac));
-      if (q && !(e.nombre + ' ' + e.ci + ' ' + e.ci.replace(/\D/g, '') + ' ' + e.id).toLowerCase().includes(q)) return false;
+      if (q && !App.coincide(`${e.nombre} ${e.ci} ${e.id} ${e.cargo} ${e.area}`, q)) return false;
       if (fe && e.estado !== fe) return false;
       if (fc === 'completo' && s.pct < 100) return false;
       if (fc === 'faltan' && !s.faltan.length) return false;

@@ -141,6 +141,7 @@ def expediente_zip(emp_id: str, db: Session = Depends(get_db), u: Usuario = Depe
     """Todos los PDF validados del empleado en un ZIP, organizados por tipo."""
     import io
     import zipfile
+    from pathlib import Path
 
     from ..config import STORAGE_DIR
     e = _emp(db, emp_id)
@@ -151,6 +152,11 @@ def expediente_zip(emp_id: str, db: Session = Depends(get_db), u: Usuario = Depe
             if d.archivo and d.estado == "ok" and (STORAGE_DIR / d.archivo).exists():
                 extra = f"_{d.familiar.nombre.split()[0]}" if d.familiar else ""
                 z.write(STORAGE_DIR / d.archivo, f"{e.id}/{d.tipo.nombre if d.tipo else 'Otros'}{extra}_{d.id}.pdf")
+                n += 1
+        for c in e.complementos:
+            if (STORAGE_DIR / c.archivo).exists():
+                ext = Path(c.archivo).suffix
+                z.write(STORAGE_DIR / c.archivo, f"{e.id}/Complemento/{c.id:04d}_{c.titulo[:60]}{ext}".replace(":", "-"))
                 n += 1
         if not n:
             z.writestr(f"{e.id}/LEEME.txt", "Este expediente aún no tiene documentos digitales validados.")

@@ -57,6 +57,7 @@ class Empleado(Base):
 
     familiares: Mapped[list["Familiar"]] = relationship(back_populates="empleado", cascade="all, delete-orphan", order_by="Familiar.id")
     documentos: Mapped[list["Documento"]] = relationship(back_populates="empleado", cascade="all, delete-orphan")
+    complementos: Mapped[list["Complemento"]] = relationship(cascade="all, delete-orphan", order_by="Complemento.id")
 
 
 class Familiar(Base):
@@ -147,6 +148,24 @@ class Bono(Base):
     sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     coincidencia: Mapped[int] = mapped_column(Integer, default=0)
     lote: Mapped[LoteBono | None] = relationship()
+
+
+class Complemento(Base):
+    """Carpeta de complemento: documentos varios del empleado que no forman parte del checklist
+    (no se clasifican ni cuentan para la completitud)."""
+    __tablename__ = "complementos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empleado_id: Mapped[str] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), index=True)
+    titulo: Mapped[str] = mapped_column(String(160))
+    descripcion: Mapped[str] = mapped_column(Text, default="")
+    nombre_original: Mapped[str] = mapped_column(String(200), default="")
+    archivo: Mapped[str] = mapped_column(String(400))  # ruta relativa a STORAGE_DIR
+    tipo_mime: Mapped[str] = mapped_column(String(60), default="application/pdf")
+    paginas: Mapped[int] = mapped_column(Integer, default=0)
+    bytes: Mapped[int] = mapped_column(Integer, default=0)
+    origen: Mapped[str] = mapped_column(String(160), default="")  # "Subido a mano" o "PDF 2 · pág. 4"
+    subido_por: Mapped[str] = mapped_column(String(60), default="")
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
 class Actividad(Base):

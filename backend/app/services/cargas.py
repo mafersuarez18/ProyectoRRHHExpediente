@@ -6,12 +6,13 @@ from pathlib import Path
 
 from ..config import STORAGE_DIR, UMBRAL_CONFIANZA
 from ..db import SessionLocal
-from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento
+from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
 from . import pdf
 from .clasificador import clasificar, similitud
 from .completitud import tipo_dict
 
 log = logging.getLogger("rrhh.cargas")
+COMPLEMENTO = "__complemento"  # valor especial de "tipo" en la revisión
 
 
 def origen_paginas(paginas_carga: list[dict], numeros: list[int]) -> str:
@@ -89,11 +90,24 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
     tipos = {t.key: t for t in db.query(TipoDocumento)}
     rutas = [STORAGE_DIR / a["ruta"] for a in carga.archivos]
     carpeta = Path("expedientes") / emp.id
-    creados = pendientes = descartados = 0
+    creados = pendientes = descartados = complementos = 0
 
     for g in grupos:
         if g.get("descartar"):
             descartados += 1
+            continue
+        if g.get("tipo") == COMPLEMENTO:  # va a la carpeta de complemento, sin clasificar
+            datos = {k: v for k, v in (g.get("fields") or [])}
+            titulo = (datos.get("Título") or "").strip() or "Documento varios"
+            c = Complemento(empleado_id=emp.id, titulo=titulo[:160], descripcion=datos.get("Descripción", ""),
+                            nombre_original=f"carga_{carga.id}.pdf", archivo="", paginas=len(g["pages"]),
+                            origen=origen_paginas(carga.paginas, g["pages"]), subido_por=usuario)
+            db.add(c)
+            db.flush()
+            ruta = Path("complementos") / emp.id / f"{c.id:06d}.pdf"
+            pdf.extraer_paginas([(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]], STORAGE_DIR / ruta)
+            c.archivo, c.bytes = ruta.as_posix(), (STORAGE_DIR / ruta).stat().st_size
+            complementos += 1
             continue
         tipo = tipos.get(g.get("tipo") or "")
         datos = {k: v for k, v in (g.get("fields") or [])}
@@ -151,7 +165,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
 
     carga.estado = "confirmada"
     db.commit()
-    return {"creados": creados, "pendientes": pendientes, "descartados": descartados}
+    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos}
 
 
 def es_alta(conf: int) -> bool:

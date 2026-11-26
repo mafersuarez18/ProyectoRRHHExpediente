@@ -34,7 +34,7 @@ def test_carga_y_confirmacion_completa_el_expediente(client, ejemplos):
     grupos = [dict(g, confirmado=True) for g in carga["grupos"]]
     grupos[-1].update(tipo="rutagrama", fields=[["Dirección", "Caracas"]])
     r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
-    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0}
+    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0}
 
     maria = _emp(client, "IBM-0482")
     assert maria["pct"] == 100
@@ -114,3 +114,37 @@ def test_bono_individual_con_y_sin_pdf(client, ejemplos):
     assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": 2024, "tipo_bono": "X", "fecha": "2026-01-01"}).status_code == 400
     assert client.delete(f"/api/bonos/{r2.json()['id']}").status_code == 200
     assert len(client.get("/api/empleados/IBM-0640/bonos").json()) == antes + 1
+
+
+def test_catalogo_acciones_y_rutagrama(client):
+    tipos = {t["key"]: t for t in client.get("/api/tipos").json()}
+    assert "Employees Stock Purchase Plan" in tipos["acciones"]["keywords"]
+    assert "recorrido habitual del trabajador" in tipos["rutagrama"]["keywords"]
+
+
+def test_carpeta_complemento(client, ejemplos):
+    files = [("archivos", ("Constancia_estudios.pdf", open(ejemplos / "Perez_Maria_PDF2.pdf", "rb"), "application/pdf")),
+             ("archivos", ("foto.png", b"\x89PNG\r\n\x1a\nxxxx", "image/png"))]
+    r = client.post("/api/empleados/IBM-0702/complementos", files=files)
+    assert r.status_code == 201, r.text
+    assert [c["titulo"] for c in r.json()] == ["Constancia estudios", "foto"]
+    pdf_id = r.json()[0]["id"]
+    assert client.get(f"/api/complementos/{pdf_id}/archivo").content.startswith(b"%PDF")
+    assert client.patch(f"/api/complementos/{pdf_id}", json={"titulo": "Constancia de estudios 2026"}).json()["titulo"] == "Constancia de estudios 2026"
+    assert client.post("/api/empleados/IBM-0702/complementos", files=[("archivos", ("x.txt", b"hola", "text/plain"))]).status_code == 400
+    antes = client.get("/api/empleados/IBM-0702").json()["pct"]
+    assert client.delete(f"/api/complementos/{r.json()[1]['id']}").status_code == 200
+    assert len(client.get("/api/empleados/IBM-0702/complementos").json()) == 1
+    assert client.get("/api/empleados/IBM-0702").json()["pct"] == antes  # no afecta la completitud
+
+
+def test_revision_envia_pagina_a_complemento(client, ejemplos):
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0355"},
+                    files=[("archivos", ("p2.pdf", open(ejemplos / "Perez_Maria_PDF2.pdf", "rb"), "application/pdf"))])
+    carga = client.get(f"/api/cargas/{r.json()['id']}").json()
+    grupos = [dict(g, descartar=True) for g in carga["grupos"]]
+    grupos[-1] = dict(carga["grupos"][-1], tipo="__complemento", fields=[["Título", "Croquis a mano"], ["Descripción", ""]], confirmado=True)
+    res = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos}).json()
+    assert res["complementos"] == 1
+    comps = client.get("/api/empleados/IBM-0355/complementos").json()
+    assert comps[0]["titulo"] == "Croquis a mano" and comps[0]["origen"] == "PDF 1 · pág. 4"

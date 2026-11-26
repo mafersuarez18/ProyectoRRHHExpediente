@@ -66,7 +66,7 @@ App.ready(async D => {
   const render = () => {
     $('seg').innerHTML = SEG.map(s => `<button data-f="${s[0]}" class="px-3 py-1.5 text-xs transition-colors ${filtro === s[0] ? 'bg-white text-ib-60 font-semibold shadow-sm' : 'text-cg-70 hover:text-cg-100'}">${s[1]} <span class="mono">(${s[2]})</span></button>`).join('');
     const q = $('q').value.toLowerCase();
-    const rows = K.filter(k => (filtro === 'todos' || k.s === filtro) && (!q || (k.e.nombre + k.h.nombre).toLowerCase().includes(q))).sort((a, b) => (a.s === 'pronto' ? -1 : 0) - (b.s === 'pronto' ? -1 : 0) || a.d - b.d);
+    const rows = K.filter(k => (filtro === 'todos' || k.s === filtro) && (!q || App.coincide(`${k.e.nombre} ${k.e.ci} ${k.h.nombre}`, q))).sort((a, b) => (a.s === 'pronto' ? -1 : 0) - (b.s === 'pronto' ? -1 : 0) || a.d - b.d);
     $('tb').innerHTML = rows.map(k => `<tr class="anim hover:bg-cg-10 cursor-pointer ${k.s === 'pronto' && k.d <= 30 ? 'bg-er-bg/30' : ''}" onclick="location.href='expediente.html?id=${encodeURIComponent(k.e.id)}&tab=familia'">
       <td class="px-4 py-3"><div class="font-medium">${App.esc(k.e.nombre)}</div><div class="mono text-xs text-cg-60">${App.esc(k.e.ci)}</div></td><td class="px-4 py-3">${App.esc(k.h.nombre)}</td>
       <td class="px-4 py-3 mono text-xs">${App.fmt(k.h.nac)}</td><td class="px-4 py-3 font-semibold">${k.a} años</td><td class="px-4 py-3 mono text-xs">${App.fmtD(App.d21(k.h.nac))}</td>

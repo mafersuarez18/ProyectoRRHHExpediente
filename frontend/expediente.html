@@ -32,12 +32,12 @@ App.ready(async D => {
   if (!e) { $('panel').innerHTML = '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[40px] block mb-2">person_off</span>Empleado no encontrado. <a class="text-ib-60 hover:underline" href="empleados.html">Volver a la lista</a></div>'; return; }
   const enc = encodeURIComponent(e.id);
   const editar = App.puedeEditar();
-  let docs = [], bonos = [], hist = [], cargas = [], tab = App.qs('tab') === 'familia' ? 'familia' : 'docs';
+  let docs = [], bonos = [], hist = [], cargas = [], comps = [], tab = ['familia', 'bonos', 'complemento', 'historial'].includes(App.qs('tab')) ? App.qs('tab') : 'docs';
 
   const cargar = async () => {
-    [docs, bonos, hist, cargas] = await Promise.all([
+    [docs, bonos, hist, cargas, comps] = await Promise.all([
       App.api(`/api/empleados/${enc}/documentos`), App.api(`/api/empleados/${enc}/bonos`),
-      App.api(`/api/actividad?limite=50&empleado_id=${enc}`), App.api(`/api/cargas?empleado_id=${enc}`)]);
+      App.api(`/api/actividad?limite=50&empleado_id=${enc}`), App.api(`/api/cargas?empleado_id=${enc}`), App.api(`/api/empleados/${enc}/complementos`)]);
   };
   await cargar();
 
@@ -71,7 +71,7 @@ App.ready(async D => {
     $('ficha').onclick = () => window.print();
     if ($('edit-emp')) $('edit-emp').onclick = editarEmpleado;
 
-    const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (e.conyuge ? 1 : 0)], ['bonos', 'Bonos', bonos.length], ['historial', 'Historial', '']];
+    const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (e.conyuge ? 1 : 0)], ['bonos', 'Bonos', bonos.length], ['complemento', 'Complemento', comps.length], ['historial', 'Historial', '']];
     $('tabs').innerHTML = TABS.map(t => `<button role="tab" data-t="${t[0]}" class="tab px-5 py-3 text-sm text-cg-70 hover:text-cg-100 whitespace-nowrap flex items-center gap-2">${t[1]}${t[2] !== '' ? `<span class="mono text-[11px] px-1.5 bg-cg-20">${t[2]}</span>` : ''}</button>`).join('');
     show(tab, s);
     side(s);
@@ -109,6 +109,17 @@ App.ready(async D => {
       if (!ys.length) return barra + '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">payments</span>No hay bonos asociados a este empleado.</div>';
       return `${barra}<div class="bg-white p-6"><ol class="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-px before:bg-cg-20 space-y-6">${ys.map(y => { const items = bonos.filter(b => b.anio === y); return `<li class="relative anim"><span class="absolute -left-[22px] top-0.5 w-3 h-3 bg-ib-60 ring-4 ring-white"></span><div class="font-semibold mb-2">${y}</div>
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.id}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3 relative group/b">${editar ? `<span data-del-bono="${b.id}" class="absolute top-1.5 right-1.5 p-0.5 text-cg-50 hover:text-er opacity-0 group-hover/b:opacity-100" title="Quitar este bono"><span class="ms text-[16px]">delete</span></span>` : ''}<div class="text-sm font-medium pr-5">${esc(b.tipo)}</div><div class="mono text-[11px] text-cg-60 mt-1">${App.fmt(b.fecha)}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">${b.tiene_archivo ? 'description' : 'inventory_2'}</span>${b.tiene_archivo ? esc(b.pag) : 'Sin PDF (físico)'}</div></button>`).join('')}</div></li>`; }).join('')}</ol></div>`;
+    },
+    complemento: () => {
+      const peso = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+      const icono = c => c.tipo_mime === 'application/pdf' ? 'picture_as_pdf' : 'image';
+      return `<div class="flex justify-between items-center gap-3 mb-3 anim flex-wrap"><span class="text-xs text-cg-70">Documentos varios del empleado (constancias, certificados, cartas…). No se clasifican ni cuentan para la completitud.</span>${editar ? '<button data-add-comp class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">create_new_folder</span>Agregar documentos</button>' : ''}</div>
+      ${comps.length ? `<div class="bg-white divide-y divide-cg-20">${comps.map(c => `<div class="anim flex items-center gap-4 px-4 py-3 hover:bg-cg-10 group">
+        <button data-ver-comp="${c.id}" class="w-10 h-10 bg-ib-10 text-ib-60 flex items-center justify-center shrink-0" title="Ver"><span class="ms">${icono(c)}</span></button>
+        <div class="flex-1 min-w-0"><button data-ver-comp="${c.id}" class="text-sm font-medium hover:text-ib-60 text-left truncate max-w-full">${esc(c.titulo)}</button>${c.descripcion ? `<div class="text-xs text-cg-70 truncate">${esc(c.descripcion)}</div>` : ''}
+          <div class="text-[11px] text-cg-60 mono">${c.paginas} pág. · ${peso(c.bytes)} · ${esc(c.origen)} · ${new Date(c.creado).toLocaleDateString('es-VE')} · ${esc(c.subido_por)}</div></div>
+        ${editar ? `<div class="flex gap-1 opacity-60 group-hover:opacity-100"><button data-ed-comp="${c.id}" class="p-1.5 hover:bg-cg-20" title="Renombrar"><span class="ms text-[18px]">edit</span></button><button data-del-comp="${c.id}" class="p-1.5 hover:bg-er-bg hover:text-er" title="Quitar"><span class="ms text-[18px]">delete</span></button></div>` : ''}</div>`).join('')}</div>`
+      : '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">folder_open</span>La carpeta de complemento está vacía.</div>'}`;
     },
     historial: () => {
       const IC = { carga: 'upload_file', validacion: 'task_alt', consulta: 'visibility', empleado: 'edit', bono: 'payments', config: 'settings' };
@@ -201,7 +212,46 @@ App.ready(async D => {
   };
 
   $('tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-t]'); if (b) show(b.dataset.t); });
+  /* Carpeta de complemento */
+  const subirComp = () => {
+    const ov = App.drawer('Agregar a la carpeta de complemento', `<form id="cf" class="space-y-4">
+      <label id="cf-drop" class="block border-2 border-dashed border-ib-60 p-8 text-center cursor-pointer hover:bg-ib-10 transition-colors"><span class="ms text-ib-60 text-[36px]">upload_file</span><div class="font-medium mt-2" id="cf-n">Haz clic o arrastra aquí los archivos</div><div class="text-xs text-cg-60 mt-1">PDF, JPG o PNG · hasta 50 MB cada uno</div><input id="cf-f" type="file" multiple accept="application/pdf,image/jpeg,image/png" class="hidden"/></label>
+      <div><label class="block text-xs text-cg-70 mb-1">Título</label><input name="titulo" maxlength="160" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Si se deja vacío, se usa el nombre del archivo"/></div>
+      <div><label class="block text-xs text-cg-70 mb-1">Descripción (opcional)</label><textarea name="descripcion" rows="2" class="w-full px-3 py-2 bg-cg-10 border-b border-cg-50 text-sm"></textarea></div></form>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="cf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm disabled:opacity-40" disabled>Guardar</button>`);
+    let fs = [];
+    const pick = l => { fs = [...l]; ov.querySelector('#cf-n').textContent = fs.length ? fs.map(f => f.name).join(', ') : 'Haz clic o arrastra aquí los archivos'; ov.querySelector('#cf-ok').disabled = !fs.length; ov.querySelector('[name=titulo]').disabled = fs.length > 1; if (fs.length > 1) ov.querySelector('[name=titulo]').placeholder = 'Con varios archivos se usa el nombre de cada uno'; };
+    ov.querySelector('#cf-f').onchange = ev => pick(ev.target.files);
+    const drop = ov.querySelector('#cf-drop');
+    drop.addEventListener('dragover', ev => ev.preventDefault());
+    drop.addEventListener('drop', ev => { ev.preventDefault(); pick(ev.dataTransfer.files); });
+    ov.querySelector('#cf-ok').onclick = async () => {
+      const fm = ov.querySelector('#cf'), fd = new FormData();
+      fs.forEach(f => fd.append('archivos', f));
+      fd.append('titulo', fm.titulo.value); fd.append('descripcion', fm.descripcion.value);
+      ov.querySelector('#cf-ok').disabled = true;
+      try { const r = await App.api(`/api/empleados/${enc}/complementos`, { form: fd }); App.closeDrawer(); App.toast(`${r.length} documento${r.length > 1 ? 's' : ''} agregado${r.length > 1 ? 's' : ''} a complemento`, 'ok'); tab = 'complemento'; refrescar(); }
+      catch (err) { ov.querySelector('#cf-ok').disabled = false; }
+    };
+  };
+  const renombrarComp = c => {
+    const ov = App.drawer('Editar documento de complemento', `<form id="rf" class="space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Título *</label><input name="titulo" required maxlength="160" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(c.titulo)}"/></div>
+      <div><label class="block text-xs text-cg-70 mb-1">Descripción</label><textarea name="descripcion" rows="3" class="w-full px-3 py-2 bg-cg-10 border-b border-cg-50 text-sm">${esc(c.descripcion)}</textarea></div></form>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
+    ov.querySelector('#rf-ok').onclick = async () => {
+      const fm = ov.querySelector('#rf'); if (!fm.reportValidity()) return;
+      try { await App.api(`/api/complementos/${c.id}`, { method: 'PATCH', body: { titulo: fm.titulo.value, descripcion: fm.descripcion.value } }); App.closeDrawer(); App.toast('Cambios guardados', 'ok'); tab = 'complemento'; refrescar(); } catch (err) {}
+    };
+  };
+
   $('panel').addEventListener('click', ev => {
+    if (ev.target.closest('[data-add-comp]')) { subirComp(); return; }
+    const vc = ev.target.closest('[data-ver-comp]'); if (vc) { const c = comps.find(x => x.id === +vc.dataset.verComp); App.openDoc(null, c.titulo, `Complemento · ${c.nombre_original}`, App.url(`/api/complementos/${c.id}/archivo`)); return; }
+    const ec = ev.target.closest('[data-ed-comp]'); if (ec) { renombrarComp(comps.find(x => x.id === +ec.dataset.edComp)); return; }
+    const dc = ev.target.closest('[data-del-comp]'); if (dc) {
+      if (dc.dataset.sure !== '1') { dc.dataset.sure = '1'; dc.classList.add('text-er', 'bg-er-bg'); App.toast('Clic otra vez en la papelera para quitarlo', 'wr', 'El archivo se guarda en la carpeta de descartados.'); return; }
+      App.api(`/api/complementos/${dc.dataset.delComp}`, { method: 'DELETE' }).then(() => { App.toast('Documento quitado', 'info'); tab = 'complemento'; refrescar(); }).catch(() => {}); return;
+    }
     const v = ev.target.closest('[data-ver]'); if (v) { const it = App.stats(e).items[+v.dataset.ver], d = docDe(it); App.openDoc(d, it.label, `${e.ci}${d && d.origen ? ' · ' + d.origen : ''}`); return; }
     const r = ev.target.closest('[data-rev]'); if (r) { revisar(docs.find(d => d.id === +r.dataset.rev)); return; }
     const db = ev.target.closest('[data-del-bono]'); if (db) {
