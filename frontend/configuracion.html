@@ -5,8 +5,8 @@
 <title>Configuración · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
-<link rel="stylesheet" href="assets/app.css"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
 </head>
 <body data-page="configuracion">
 <main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
@@ -17,13 +17,13 @@
   <section id="panel"></section>
 </div></main>
 
-<script src="assets/shell.js"></script>
+<script src="assets/shell.js?v=3"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
   if (D.usuario.rol !== 'admin') { $('panel').innerHTML = '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[40px] block mb-2">lock</span>Solo el administrador puede cambiar la configuración.</div>'; document.querySelector('[role=tablist]').hidden = true; return; }
   let T = D.tiposDocumento;
-  const REGLA = { obligatorio: ['Obligatorio', 'bg-ib-10 text-ib-70', ''], casado: ['Condicional', 'bg-wr-bg text-wr-tx', 'Si está casado(a) o tiene cónyuge registrado'], por_hijo: ['Condicional', 'bg-wr-bg text-wr-tx', 'Uno por cada hijo registrado'], opcional: ['Opcional', 'bg-cg-20 text-cg-70', ''] };
+  const REGLA = { obligatorio: ['Obligatorio', 'bg-ib-10 text-ib-70', ''], casado: ['Condicional', 'bg-wr-bg text-wr-tx', 'Si está casado(a), en concubinato o tiene cónyuge registrado'], por_hijo: ['Condicional', 'bg-wr-bg text-wr-tx', 'Uno por cada hijo registrado'], opcional: ['Opcional', 'bg-cg-20 text-cg-70', ''] };
   const reglaChip = r => { const x = REGLA[r] || REGLA.opcional; return `<span class="px-2 py-0.5 text-[11px] font-semibold ${x[1]}">${x[0]}</span>${x[2] ? `<div class="text-[11px] text-cg-60 mt-1">${x[2]}</div>` : ''}`; };
   let flashKey = null, usuarios = [], sistema = null;
 

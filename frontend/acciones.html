@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Acciones · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
+</head>
+<body data-page="acciones">
+<main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
+  <section class="bg-white p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4 anim">
+    <div><h1 class="text-3xl font-light tracking-tight">Beneficio de acciones</h1><p class="text-sm text-cg-70 mt-1">Documentos del beneficio de acciones por año, desde 2018. Cada registro se asocia automáticamente al expediente del empleado por su cédula o N° de empleado.</p></div>
+    <div class="flex gap-2 flex-wrap"><button id="indiv" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">person_add</span>Registro individual</button><button id="cargar" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-3 transition-colors"><span class="ms text-[18px]">upload_file</span>Cargar acciones de un año</button></div>
+  </section>
+
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="kpis"></section>
+
+  <section class="bg-white anim">
+    <div class="flex bg-cg-10 px-4 gap-1" role="tablist"><button role="tab" data-t="anios" class="tab px-5 py-3 text-sm text-cg-70">Por año</button><button role="tab" data-t="sin" class="tab px-5 py-3 text-sm text-cg-70 flex items-center gap-2">Sin asignar<span id="sin-n" class="mono text-[11px] px-1.5 bg-er text-white"></span></button></div>
+    <div id="panel" class="p-5"></div>
+  </section>
+</div></main>
+
+<script src="assets/shell.js?v=3"></script>
+<script src="assets/lotes.js?v=3"></script>
+</body>
+</html>

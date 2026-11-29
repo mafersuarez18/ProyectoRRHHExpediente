@@ -6,6 +6,7 @@ from ..config import UMBRAL_CONFIANZA
 from ..db import get_db
 from ..models import Actividad, Carga, Documento, Empleado, TipoDocumento, Usuario
 from ..security import usuario_actual
+from ..services.acciones import TIPOS_ACCION
 from ..services.completitud import empleado_dict, tipo_dict
 from .auth import usuario_dict
 
@@ -31,6 +32,7 @@ def bootstrap(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual
         "totalEmpleados": sum(1 for e in empleados if e.estado == "Activo"),
         "bandejaCount": contar_bandeja(db),
         "tiposBono": TIPOS_BONO,
+        "tiposAccion": TIPOS_ACCION,
         "umbral": UMBRAL_CONFIANZA,
     }
 

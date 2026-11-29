@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIR, VERSION
+from .catalogo import actualizar as actualizar_catalogo
 from .db import SessionLocal, crear_tablas
 from .routers import auth, bonos, complementos, configuracion, datos, documentos, empleados, reportes
 from .seed import sembrar_base
@@ -36,6 +37,8 @@ async def _vida(_: FastAPI):
     crear_tablas()
     with SessionLocal() as db:
         sembrar_base(db)
+        for cambio in actualizar_catalogo(db):
+            logging.getLogger("rrhh.catalogo").info(cambio)
     yield
 
 
@@ -50,6 +53,8 @@ async def _cabeceras(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+    else:  # pantallas: el navegador pregunta siempre si hay versión nueva (si no, mezcla archivos viejos y nuevos)
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -58,6 +63,7 @@ async def _valor(_: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
+app.include_router(bonos.router_acciones)
 for r in (auth, datos, empleados, documentos, complementos, bonos, configuracion, reportes):
     app.include_router(r.router)
 

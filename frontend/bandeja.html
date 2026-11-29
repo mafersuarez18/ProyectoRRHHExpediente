@@ -5,8 +5,8 @@
 <title>Bandeja de revisión · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
-<link rel="stylesheet" href="assets/app.css"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
 </head>
 <body data-page="bandeja">
 <main id="main"><div class="p-6 space-y-4 max-w-[1400px]">
@@ -18,7 +18,7 @@
   <section id="list" class="space-y-2"></section>
 </div></main>
 
-<script src="assets/shell.js"></script>
+<script src="assets/shell.js?v=3"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -32,11 +32,11 @@ App.ready(async D => {
     $('n').textContent = P.length;
     $('chips').innerHTML = [['todos', 'Todos', P.length], ...Object.entries(M).map(([k, v]) => [k, v[0], P.filter(b => b.motivo === k).length]).filter(c => c[2])].map(c => `<button data-f="${c[0]}" class="h-8 px-3 text-xs transition-colors ${f === c[0] ? 'bg-cg-100 text-white' : 'bg-white hover:bg-cg-20'}">${c[1]} <span class="mono">(${c[2]})</span></button>`).join('');
     const L = P.filter(b => f === 'todos' || b.motivo === f);
-    $('list').innerHTML = L.map(b => { const e = App.emp(b.emp) || { nombre: b.emp, ci: '', id: b.emp }, m = M[b.motivo] || M.media; return `<div data-id="${b.id}" class="${anim ? 'anim ' : ''}bg-white p-4 flex flex-col md:flex-row md:items-center gap-4 hover:shadow transition-shadow">
+    $('list').innerHTML = L.map(b => { const e = App.emp(b.emp) || { nombre: b.emp || 'Empleado por identificar', ci: '', id: b.emp || '' }, m = M[b.motivo] || M.media; return `<div data-id="${b.id}" class="${anim ? 'anim ' : ''}bg-white p-4 flex flex-col md:flex-row md:items-center gap-4 hover:shadow transition-shadow">
       <button data-v="${b.id}" class="relative shrink-0 hover:ring-2 hover:ring-ib-60" title="Ver">${b.documento && b.tiene_archivo ? `<img src="${App.url(`/api/documentos/${b.documento}/pagina/1.png?ancho=160`)}" class="w-14 h-[72px] object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : b.carga ? `<img src="${App.url(`/api/cargas/${b.carga}/pagina/1.png?ancho=160`)}" class="w-14 h-[72px] object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : App.thumb(b.tipo, 'w-14 h-[72px]')}${b.conf ? `<span class="absolute -top-1.5 -right-1.5 mono text-[10px] font-bold px-1 ${b.conf >= 60 ? 'bg-wr text-cg-100' : 'bg-er text-white'}">${b.conf}%</span>` : ''}</button>
       <div class="flex-1 min-w-0"><div class="flex flex-wrap items-center gap-2 mb-1"><span class="font-semibold">${esc(b.doc)}</span><span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold ${m[1]}"><span class="ms text-[13px]">${m[2]}</span>${m[0]}</span></div>
-        <a href="expediente.html?id=${encodeURIComponent(e.id)}" class="text-xs text-ib-60 hover:underline">${esc(e.nombre)} · <span class="mono">${esc(e.ci)}</span></a>${b.familiar ? `<span class="text-xs text-cg-60"> · ${esc(b.familiar)}</span>` : ''}<p class="text-sm text-cg-70 mt-1">${esc(b.detalle)}</p></div>
-      ${editar ? `<div class="flex gap-2 shrink-0">${b.carga ? `<a href="revision.html?carga=${b.carga}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">rule</span>Revisar carga</a>` : `${b.motivo === 'desconocido' || b.motivo === 'fecha' ? '' : `<button data-ok="${b.id}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>Confirmar</button>`}
+        <a href="${e.id ? 'expediente.html?id=' + encodeURIComponent(e.id) : 'revision.html?carga=' + b.carga}" class="text-xs text-ib-60 hover:underline">${esc(e.nombre)} · <span class="mono">${esc(e.ci)}</span></a>${b.familiar ? `<span class="text-xs text-cg-60"> · ${esc(b.familiar)}</span>` : ''}<p class="text-sm text-cg-70 mt-1">${esc(b.detalle)}</p></div>
+      ${editar ? `<div class="flex gap-2 shrink-0">${b.carga ? `<a href="revision.html?carga=${b.carga}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">rule</span>${b.emp ? 'Revisar carga' : 'Identificar'}</a>` : `${b.motivo === 'desconocido' || b.motivo === 'fecha' ? '' : `<button data-ok="${b.id}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>Confirmar</button>`}
         <button data-fix="${b.id}" class="h-9 px-4 ${b.motivo === 'desconocido' || b.motivo === 'fecha' ? 'bg-ib-60 hover:bg-ib-hover text-white' : 'bg-cg-10 hover:bg-cg-20'} text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">edit</span>${b.motivo === 'desconocido' ? 'Elegir tipo' : b.motivo === 'fecha' ? 'Confirmar fecha' : 'Corregir'}</button>`}</div>` : ''}</div>`; }).join('')
       || `<div class="bg-white py-20 text-center pop"><span class="ms fill text-ok text-[56px]">task_alt</span><div class="text-lg font-semibold mt-2">¡Todo al día!</div><div class="text-sm text-cg-60">No hay elementos pendientes de revisión.</div></div>`;
     App.animate($('list'));
@@ -68,10 +68,12 @@ App.ready(async D => {
         <div class="space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Tipo de documento</label><select id="fx-tipo" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${b.tipo ? '' : '<option value="">Elegir…</option>'}${App.tiposActivos().map(t => `<option value="${t.key}" ${b.tipo === t.key ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}<option value="__descartar">Descartar página</option></select></div>
         <div id="fx-hijo" class="${(App.tipo(b.tipo) || {}).regla === 'por_hijo' ? '' : 'hidden'} space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Hijo(a)</label><select id="fx-fam" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${e.hijos.map(h => `<option value="${h.id}" ${h.id === b.familiar_id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}</select></div>
           <div><label class="block text-xs text-cg-70 mb-1">Fecha de nacimiento (dd/mm/aaaa)</label><input id="fx-nac" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc(fecha)}"/></div></div>
+        <div id="fx-acc" class="${b.tipo === 'acciones' ? '' : 'hidden'}"><label class="block text-xs text-cg-70 mb-1">Fecha del documento (dd/mm/aaaa)</label><input id="fx-fecha" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc((b.datos || {}).Fecha || '')}"/><p class="text-[11px] text-cg-60 mt-1">Define el año en que se guarda dentro de Acciones.</p></div>
+        <div id="fx-cony" class="${['cedula_conyuge', 'matrimonio'].includes(b.tipo) ? '' : 'hidden'} space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Nombre del cónyuge o concubino(a)</label><input id="fx-cn" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm" value="${esc((b.datos || {})['Nombre del cónyuge'] || '')}"/></div><div><label class="block text-xs text-cg-70 mb-1">Cédula del cónyuge</label><input id="fx-cc" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc((b.datos || {})['Cédula del cónyuge'] || '')}"/></div></div>
         <div><label class="block text-xs text-cg-70 mb-1">Empleado</label><input class="w-full h-10 px-3 bg-cg-10 text-sm" value="${esc(e.nombre)}" disabled/></div></div>`,
         `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="fx-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
       const sel = ov.querySelector('#fx-tipo');
-      sel.onchange = () => ov.querySelector('#fx-hijo').classList.toggle('hidden', (App.tipo(sel.value) || {}).regla !== 'por_hijo');
+      sel.onchange = () => { ov.querySelector('#fx-acc').classList.toggle('hidden', sel.value !== 'acciones'); ov.querySelector('#fx-cony').classList.toggle('hidden', !['cedula_conyuge', 'matrimonio'].includes(sel.value)); ov.querySelector('#fx-hijo').classList.toggle('hidden', (App.tipo(sel.value) || {}).regla !== 'por_hijo'); };
       ov.querySelector('#fx-ok').onclick = async () => {
         const tipo = sel.value;
         try {
@@ -81,7 +83,15 @@ App.ready(async D => {
           if (hijo && !e.hijos.length) { App.toast('Primero registre al hijo(a) en la pestaña Familia del expediente', 'wr'); return; }
           const nac = hijo ? ov.querySelector('#fx-nac').value.trim() : null;
           if (hijo && !App.fromDMY(nac)) { App.toast('Fecha no válida (use dd/mm/aaaa)', 'wr'); return; }
-          await App.api(`/api/documentos/${b.documento}/validar`, { body: { tipo, familiar_id: hijo ? +ov.querySelector('#fx-fam').value : null, fecha_nacimiento: nac } });
+          let datos = null;
+          if (tipo === 'acciones') {
+            const fecha = ov.querySelector('#fx-fecha').value.trim();
+            if (!App.fromDMY(fecha)) { App.toast('Fecha no válida (use dd/mm/aaaa)', 'wr'); return; }
+            datos = { ...(b.datos || {}), Fecha: fecha };
+          } else if (['cedula_conyuge', 'matrimonio'].includes(tipo)) {
+            datos = { 'Nombre del cónyuge': ov.querySelector('#fx-cn').value.trim(), 'Cédula del cónyuge': ov.querySelector('#fx-cc').value.trim(), ...((b.datos || {}).Fecha ? { Fecha: b.datos.Fecha } : {}) };
+          }
+          await App.api(`/api/documentos/${b.documento}/validar`, { body: { tipo, datos, familiar_id: hijo ? +ov.querySelector('#fx-fam').value : null, fecha_nacimiento: nac } });
           App.closeDrawer(); done(b.id, 'Corrección guardada');
         } catch (err) {}
       };

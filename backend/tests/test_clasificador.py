@@ -38,3 +38,87 @@ def test_pagina_sin_palabras_continua_documento_anterior():
 def test_cedula_del_conyuge_excluye_la_del_empleado():
     texto = "Contrayentes: María V-12.345.678 y Carlos V-11.890.342"
     assert extraer_campo(texto, "Cédula del cónyuge", "V-12.345.678") == "V-11.890.342"
+
+
+def test_escaneo_real_contrato_largo_cedulas_e_ivss():
+    tipos = [{"key": "contrato", "nombre": "Contrato", "regla": "obligatorio", "paginas": "2–12", "palabras_clave": ["Contrato de trabajo"], "campos": ["Fecha de inicio"]},
+             {"key": "cedula", "nombre": "Cédula", "regla": "obligatorio", "paginas": "1", "palabras_clave": ["Cédula de identidad", "República Bolivariana de Venezuela"], "campos": []},
+             {"key": "ivss", "nombre": "IVSS", "regla": "obligatorio", "paginas": "2", "palabras_clave": ["Registro de asegurado", "Seguros Sociales"], "campos": []},
+             {"key": "hijos", "nombre": "Partida", "regla": "por_hijo", "paginas": "1", "palabras_clave": ["nació"], "campos": []},
+             {"key": "vida", "nombre": "Vida", "regla": "obligatorio", "paginas": "1", "palabras_clave": ["Seguro de vida"], "campos": []}]
+    relleno = "cláusula con condiciones generales del servicio " * 20
+    textos = ["CONTRATO DE TRABAJO inscrita en el registro el 01/02/1990. " + relleno + " cédula de identidad V-12.345.678, a partir del 5 de mayo de 2014",
+              relleno + " leyes de la República Bolivariana de Venezuela", relleno + " de la Comisión Nacional", relleno + " incluye seguro de vida",
+              relleno, relleno,
+              "VENEZOLANO V 12.345.678 APELLIDOS PEREZ NOMBRES MARIA F. NACIMIENTO 01/01/1975", "V 11.890.342 APELLIDOS SILVA NOMBRES CARLOS VENCIMIENTO 01/2030",
+              "Instituto de los Seguros Sociales REGISTRO DE ASEGURADO. cédula de identidad del trabajador " + relleno]
+    g = clasificar([{"n": i, "texto": t} for i, t in enumerate(textos, 1)], tipos)
+    assert [(x["tipo"], x["pages"]) for x in g] == [("contrato", [1, 2, 3, 4, 5, 6]), ("cedula", [7]), ("cedula", [8]), ("ivss", [9])]
+    assert g[0]["fields"] == [["Fecha de inicio", "05/05/2014"]]
+
+
+def test_nombre_del_trabajador_y_no_del_representante():
+    from app.services.identidad import proponer
+    texto = ("CONTRATO DE TRABAJO entre la empresa, representada por el ciudadano JUAN ROJAS DIAZ, cédula V-9.111.222, y la ciudadana\n"
+             "ANA MARIA DE LA CRUZ PEÑA, venezolana, de estado civil casada, titular de la cédula de identidad V-12.345.678")
+    paginas = [{"n": 1, "texto": texto}, {"n": 2, "texto": "V 12.345.678 VENEZOLANO"}]
+    p = proponer(paginas, [{"tipo": "contrato", "pages": [1], "fields": []}, {"tipo": "cedula", "pages": [2], "fields": []}])
+    assert (p["cedula"], p["nombre"], p["estado_civil"]) == ("V-12.345.678", "Ana Maria de la Cruz Peña", "Casado(a)")
+
+
+def test_contrato_con_representante_y_por_la_otra():
+    """Formato real: la representante es "ciudadana" y su cédula no lleva V-; el empleado va tras "por la otra"."""
+    from app.services.identidad import proponer
+    base = ("Entre, IBM DE VENEZUELA, S.C.A., representada en este acto por la ciudadana MARTA RUIZ, venezolana,\nmayor de edad, de estado civil "
+            "casada, y titular de la Cédula de Identidad No. 9.111.222 quien procede, denominada LA COMPAÑIA por una parte,\ny por la otra{sep}    "
+            "Rosa Elena Díaz Peña{fin} quien es\nvenezolana, mayor de edad, de estado civil Soltera, titular de la Cédula de Identidad No. V-\n{ci}"
+            " en lo sucesivo EL CONTRATADO.")
+    for sep, fin, ci in ((",", ",", "12345678"), ("", ".", "12.345.678")):  # el OCR a veces pierde o cambia la coma
+        paginas = [{"n": 1, "texto": base.format(sep=sep, fin=fin, ci=ci)}, {"n": 2, "texto": "V 12.345.678 APELLIDOS D1AZ VENEZOLANO"}]
+        p = proponer(paginas, [{"tipo": "contrato", "pages": [1], "fields": []}, {"tipo": "cedula", "pages": [2], "fields": []}])
+        assert (p["cedula"], p["nombre"], p["estado_civil"]) == ("V-12.345.678", "Rosa Elena Díaz Peña", "Soltero(a)")
+    # si no se lee el nombre del empleado, es mejor dejarlo vacío que poner el de la representante
+    paginas = [{"n": 1, "texto": base.format(sep=",", fin="", ci="12345678").replace("Rosa Elena Díaz Peña", "~~")}]
+    assert proponer(paginas, [{"tipo": "contrato", "pages": [1], "fields": []}])["nombre"] == ""
+
+
+def test_autollenado_cruza_documentos():
+    from types import SimpleNamespace
+    from app.services.autollenado import completar
+    contrato = ("CONTRATO DE TRABAJO A TIEMPO INDETERMINADO inscrita en fecha 18 de enero de 1938. EL CONTRATADO comenzó a laborar en fecha 25 de abril de "
+                "2005 y posteriormente en fecha 1 de junio de 2010. con dirección de habitación en Calle 1, Edificio Sol, Apto. 2 y titular de la cédula. "
+                "ejercer las funciones inherentes al cargo de: TECNICO DE\nSOPORTE. Asimismo, EL CONTRATADO prestará. En Caracas, a los 26 días del mes de julio de 2010.")
+    vida = ("SOLICITUD DE SEGUROS DE VIDA\nFecha de Ingreso Sueldo:\na la empresa:\n\n0414-1234567 25/04/2005 99\nFecha de Nacimiento: | Estado Civil:\n01/02/1977 Soltera\n"
+            "Apellidos y Nombres Parentesco Fecha de C.I. Nro. Firma\nLUNA DIAZ LEO ANDRES Hijo 19/02/2003 29111222\n")
+    paginas = [{"n": 1, "texto": contrato}, {"n": 2, "texto": "V 29.111.222 VENEZOLANO", "carnet": {"nombres": "LEO ANDRES", "apellidos": "LUNA DIAZ", "nacimiento": "19/02/2009", "nacimiento_segura": False}},
+               {"n": 3, "texto": "REGISTRO DE ASEGURADO"}, {"n": 4, "texto": vida}, {"n": 5, "texto": "RUTAGRAMA"}]
+    g = lambda tipo, n, campos, **k: {"tipo": tipo, "pages": [n], "nota": "No se pudo leer: X.", "fields": [[c, v] for c, v in campos.items()], **k}
+    grupos = [g("contrato", 1, {"Tipo de contrato": "", "Cargo": "TECNICO DE", "Fecha de inicio": ""}),
+              g("hijos", 2, {"Nombre del hijo": "", "Fecha de nacimiento": "", "Cédula del hijo": "V-29.111.222"}, hijo=True, familiar_id=None),
+              g("ivss", 3, {"Cédula": "", "Fecha de ingreso": ""}), g("vida", 4, {"Beneficiarios": ""}), g("rutagrama", 5, {"Dirección": ""})]
+    completar(grupos, paginas, SimpleNamespace(cedula="V-13.111.222", nombre="Eva Díaz", cargo="", fecha_ingreso=None, familiares=[]))
+    d = {x["tipo"]: dict(x["fields"]) for x in grupos}
+    assert d["contrato"] == {"Tipo de contrato": "Tiempo indeterminado", "Cargo": "Tecnico de Soporte", "Fecha de inicio": "25/04/2005"}
+    assert d["hijos"]["Nombre del hijo"] == "Leo Andres Luna Diaz" and d["hijos"]["Fecha de nacimiento"] == "19/02/2003"  # la del seguro, no la mal leída
+    assert d["ivss"] == {"Cédula": "V-13.111.222", "Fecha de ingreso": "25/04/2005"}
+    assert d["vida"]["Beneficiarios"] == "LUNA DIAZ LEO ANDRES (Hijo)".title().replace("(Hijo)", "(Hijo)") and d["rutagrama"]["Dirección"] == "Calle 1, Edificio Sol, Apto. 2"
+    assert all("verifique" in x["nota"] for x in grupos)
+    # si el contrato y el seguro no coinciden en la fecha, se avisa
+    paginas[3]["texto"] = vida.replace("25/04/2005 99", "03/05/2004 99")
+    otra = [g("contrato", 1, {"Fecha de inicio": ""}), g("vida", 4, {"Beneficiarios": ""})]
+    completar(otra, paginas)
+    assert "el seguro de vida dice ingreso 03/05/2004" in otra[0]["nota"]
+
+
+def test_autollenado_no_pisa_lo_leido_y_avisa_si_hay_duda():
+    from app.services.autollenado import completar
+    grupos = [{"tipo": "hijos", "pages": [1], "nota": "", "hijo": True, "familiar_id": None, "fields": [["Nombre del hijo", "Ana Sol"], ["Fecha de nacimiento", ""], ["Cédula del hijo", "V-29.111.222"]]}]
+    completar(grupos, [{"n": 1, "texto": "", "carnet": {"nombres": "ANNA", "apellidos": "SOL", "nacimiento": "19/02/2009", "nacimiento_segura": False}}])
+    assert dict(grupos[0]["fields"])["Nombre del hijo"] == "Ana Sol" and "dificultad" in grupos[0]["nota"]
+
+
+def test_fecha_del_carnet_se_vota_por_digito():
+    from app.services.cedula_ocr import _votar_fecha
+    assert _votar_fecha([("19/02/2003", 50), ("19/05/2003", 90), ("19/02/2009", 60), ("19/02/2003S", 10)])[0] == "19/02/2003"
+    assert _votar_fecha([("19/02/2003", 50)] * 4) == ("19/02/2003", True)
+    assert _votar_fecha([("1950520085", 50)]) == ("", False)

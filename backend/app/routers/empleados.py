@@ -6,9 +6,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Bono, Empleado, Familiar, TipoDocumento, Usuario
+from ..models import Accion, Bono, Empleado, Familiar, TipoDocumento, Usuario
 from ..security import puede_editar, registrar, usuario_actual
-from ..services import excel
+from ..services import excel, pdf
+from ..services.clasificador import formato_cedula
+from ..services.numero import es_provisional, provisional, renumerar
 from ..services.completitud import documento_dict, empleado_dict
 
 router = APIRouter(prefix="/api/empleados", tags=["empleados"])
@@ -16,7 +18,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class EmpleadoIn(BaseModel):
-    id: str = Field(min_length=1, max_length=20)
+    id: str = Field("", max_length=20, pattern=r"^\s*([A-Za-z0-9][A-Za-z0-9._ -]*)?$")  # vacío = provisional; también es nombre de carpeta
     nombre: str = Field(min_length=3)
     cedula: str = Field(min_length=5)
     cargo: str = ""
@@ -27,6 +29,7 @@ class EmpleadoIn(BaseModel):
 
 
 class EmpleadoPatch(BaseModel):
+    id: str | None = Field(None, max_length=20, pattern=r"^\s*([A-Za-z0-9][A-Za-z0-9._ -]*)?$")
     nombre: str | None = None
     cedula: str | None = None
     cargo: str | None = None
@@ -60,15 +63,27 @@ def listar(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     return [empleado_dict(e, tipos) for e in db.query(Empleado).order_by(Empleado.nombre)]
 
 
+def crear_empleado(db: Session, body: EmpleadoIn, usuario: str) -> Empleado:
+    """Agrega el empleado (sin confirmar la transacción)."""
+    ci = formato_cedula(body.cedula)
+    num = body.id.strip() or provisional(ci)
+    if body.id.strip() and db.get(Empleado, num):
+        raise HTTPException(409, "Ya existe un empleado con ese número")
+    otro = next((x for x in db.query(Empleado) if formato_cedula(x.cedula) == ci), None)
+    if otro:
+        raise HTTPException(409, f"Ya existe un empleado con esa cédula: {otro.nombre} ({otro.id})")
+    if db.get(Empleado, num):
+        raise HTTPException(409, "Ya existe un empleado con ese número provisional; escriba el N° de empleado")
+    e = Empleado(**{**body.model_dump(), "id": num, "nombre": body.nombre.strip(), "cedula": ci})
+    db.add(e)
+    registrar(db, usuario, "empleado", f"Registró a {e.nombre}", e.id)
+    db.flush()
+    return e
+
+
 @router.post("", status_code=201)
 def crear(body: EmpleadoIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
-    if db.get(Empleado, body.id.strip()):
-        raise HTTPException(409, "Ya existe un empleado con ese número")
-    if db.query(Empleado).filter_by(cedula=body.cedula.strip().upper()).first():
-        raise HTTPException(409, "Ya existe un empleado con esa cédula")
-    e = Empleado(**{**body.model_dump(), "id": body.id.strip(), "cedula": body.cedula.strip().upper()})
-    db.add(e)
-    registrar(db, u.usuario, "empleado", f"Registró a {e.nombre}", e.id)
+    e = crear_empleado(db, body, u.usuario)
     db.commit()
     return empleado_dict(e, _tipos(db))
 
@@ -85,6 +100,12 @@ async def importar(archivo: UploadFile = File(...), db: Session = Depends(get_db
     filas, errores = excel.leer_empleados(await archivo.read())
     nuevos = actualizados = 0
     for f in filas:
+        f["cedula"] = formato_cedula(f["cedula"])
+        mismo = db.query(Empleado).filter(Empleado.cedula == f["cedula"]).first()
+        if not f["id"]:  # sin número: es el de esa cédula, o uno nuevo con número provisional
+            f["id"] = mismo.id if mismo else provisional(f["cedula"])
+        elif mismo and es_provisional(mismo.id) and not db.get(Empleado, f["id"]):  # ya llegó su número definitivo
+            renumerar(db, mismo, f["id"])
         e = db.get(Empleado, f["id"])
         otro = db.query(Empleado).filter(Empleado.cedula == f["cedula"], Empleado.id != f["id"]).first()
         if otro:
@@ -123,8 +144,15 @@ def obtener(emp_id: str, db: Session = Depends(get_db), _: Usuario = Depends(usu
 @router.patch("/{emp_id}")
 def actualizar(emp_id: str, body: EmpleadoPatch, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
     e = _emp(db, emp_id)
-    for k, v in body.model_dump(exclude_unset=True).items():
-        setattr(e, k, v.strip().upper() if k == "cedula" and v else v)
+    cambios = body.model_dump(exclude_unset=True)
+    nuevo = (cambios.pop("id", None) or "").strip()
+    if nuevo and nuevo != e.id:
+        if db.get(Empleado, nuevo):
+            raise HTTPException(409, "Ya existe un empleado con ese número")
+        viejo, e = e.id, renumerar(db, e, nuevo)
+        registrar(db, u.usuario, "empleado", f"Cambió el N° de empleado: {viejo} → {nuevo}", nuevo)
+    for k, v in cambios.items():
+        setattr(e, k, formato_cedula(v) if k == "cedula" and v else v)
     registrar(db, u.usuario, "empleado", f"Actualizó datos de {e.nombre}", e.id)
     db.commit()
     return empleado_dict(e, _tipos(db))
@@ -158,6 +186,14 @@ def expediente_zip(emp_id: str, db: Session = Depends(get_db), u: Usuario = Depe
                 ext = Path(c.archivo).suffix
                 z.write(STORAGE_DIR / c.archivo, f"{e.id}/Complemento/{c.id:04d}_{c.titulo[:60]}{ext}".replace(":", "-"))
                 n += 1
+        for a in db.query(Accion).filter(Accion.empleado_id == e.id).order_by(Accion.anio, Accion.id):
+            if not a.lote or not a.lote.archivo or not (STORAGE_DIR / a.lote.archivo).exists():
+                continue
+            # Si el PDF es solo de este empleado va completo; si es de varios, únicamente su página
+            propio = not db.query(Accion).filter(Accion.lote_id == a.lote_id, Accion.empleado_id.is_distinct_from(e.id)).count()
+            datos = (STORAGE_DIR / a.lote.archivo).read_bytes() if propio else pdf.una_pagina(STORAGE_DIR / a.lote.archivo, a.pagina - 1)
+            z.writestr(f"{e.id}/Acciones/{a.anio}_{a.id}.pdf", datos)
+            n += 1
         if not n:
             z.writestr(f"{e.id}/LEEME.txt", "Este expediente aún no tiene documentos digitales validados.")
     registrar(db, u.usuario, "consulta", f"Descargó el expediente completo ({n} documentos)", e.id)
@@ -172,6 +208,28 @@ def bonos(emp_id: str, db: Session = Depends(get_db), _: Usuario = Depends(usuar
     return [{"id": b.id, "anio": b.anio, "tipo": b.tipo, "fecha": b.fecha.isoformat() if b.fecha else None,
              "pag": f"{b.lote.nombre_archivo} · pág. {b.pagina}" if b.lote else f"pág. {b.pagina}",
              "lote_id": b.lote_id, "pagina": b.pagina, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
+
+
+@router.get("/{emp_id}/acciones")
+def acciones(emp_id: str, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    _emp(db, emp_id)
+    q = db.query(Accion).filter(Accion.empleado_id == emp_id).order_by(Accion.anio, Accion.fecha, Accion.id)
+    return [{"id": b.id, "anio": b.anio, "tipo": b.tipo, "fecha": b.fecha.isoformat() if b.fecha else None,
+             "pag": f"{b.lote.nombre_archivo} · pág. {b.pagina}" if b.lote else f"pág. {b.pagina}",
+             "lote_id": b.lote_id, "pagina": b.pagina, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
+
+
+class Solicitud(BaseModel):
+    documento: str = Field(min_length=3, max_length=160)
+
+
+@router.post("/{emp_id}/solicitudes", status_code=201)
+def registrar_solicitud(emp_id: str, body: Solicitud, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Deja constancia en el historial de que se le pidió un documento al empleado."""
+    e = _emp(db, emp_id)
+    registrar(db, u.usuario, "solicitud", f"Solicitó al empleado: {body.documento}", e.id)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/{emp_id}/familiares", status_code=201)

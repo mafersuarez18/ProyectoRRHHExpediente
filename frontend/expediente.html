@@ -5,8 +5,8 @@
 <title>Expediente · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
-<link rel="stylesheet" href="assets/app.css"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
 </head>
 <body data-page="expediente">
 <main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
@@ -23,7 +23,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js"></script>
+<script src="assets/shell.js?v=3"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -32,12 +32,12 @@ App.ready(async D => {
   if (!e) { $('panel').innerHTML = '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[40px] block mb-2">person_off</span>Empleado no encontrado. <a class="text-ib-60 hover:underline" href="empleados.html">Volver a la lista</a></div>'; return; }
   const enc = encodeURIComponent(e.id);
   const editar = App.puedeEditar();
-  let docs = [], bonos = [], hist = [], cargas = [], comps = [], tab = ['familia', 'bonos', 'complemento', 'historial'].includes(App.qs('tab')) ? App.qs('tab') : 'docs';
+  let docs = [], bonos = [], acciones = [], hist = [], cargas = [], comps = [], tab = ['familia', 'bonos', 'acciones', 'complemento', 'historial'].includes(App.qs('tab')) ? App.qs('tab') : 'docs';
 
   const cargar = async () => {
-    [docs, bonos, hist, cargas, comps] = await Promise.all([
+    [docs, bonos, hist, cargas, comps, acciones] = await Promise.all([
       App.api(`/api/empleados/${enc}/documentos`), App.api(`/api/empleados/${enc}/bonos`),
-      App.api(`/api/actividad?limite=50&empleado_id=${enc}`), App.api(`/api/cargas?empleado_id=${enc}`), App.api(`/api/empleados/${enc}/complementos`)]);
+      App.api(`/api/actividad?limite=50&empleado_id=${enc}`), App.api(`/api/cargas?empleado_id=${enc}`), App.api(`/api/empleados/${enc}/complementos`), App.api(`/api/empleados/${enc}/acciones`)]);
   };
   await cargar();
 
@@ -54,7 +54,7 @@ App.ready(async D => {
       <div class="flex items-center gap-5 min-w-0">
         <div class="relative shrink-0"><div class="w-20 h-20 bg-cg-100 text-white flex items-center justify-center text-3xl font-light">${App.initials(e.nombre)}</div><span class="absolute -bottom-1 -right-1 px-1.5 bg-ib-60 text-white mono text-[10px] font-semibold">IBM</span></div>
         <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2 mb-1"><h1 class="text-2xl font-semibold tracking-tight">${esc(e.nombre)}</h1>${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-bold uppercase">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-bold uppercase">Egresado</span>'}<span class="mono text-xs bg-ib-10 text-ib-70 px-2 py-0.5 font-semibold">${esc(e.id)}</span>${editar ? '<button id="edit-emp" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar datos"><span class="ms text-[18px]">edit</span></button>' : ''}</div>
+          <div class="flex flex-wrap items-center gap-2 mb-1"><h1 class="text-2xl font-semibold tracking-tight">${esc(e.nombre)}</h1>${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-bold uppercase">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-bold uppercase">Egresado</span>'}<span class="mono text-xs bg-ib-10 text-ib-70 px-2 py-0.5 font-semibold">${esc(App.num(e))}</span>${editar ? '<button id="edit-emp" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar datos"><span class="ms text-[18px]">edit</span></button>' : ''}</div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-2 mt-3">
             ${[['Cargo', esc(e.cargo) || '—'], ['Fecha de ingreso', `${App.fmt(e.ingreso)} <span class="text-cg-60 text-xs">(${App.antig(e.ingreso)})</span>`], ['Cédula', `<span class="mono">${esc(e.ci)}</span>`], ['Estado civil', `${esc(e.civil)}${e.hijos.length ? ` · ${e.hijos.length} ${e.hijos.length === 1 ? 'hijo' : 'hijos'}` : ''}`]].map(([l, v]) => `<div><div class="text-[11px] uppercase tracking-wider text-cg-60">${l}</div><div class="text-sm">${v}</div></div>`).join('')}
           </div>
@@ -71,7 +71,7 @@ App.ready(async D => {
     $('ficha').onclick = () => window.print();
     if ($('edit-emp')) $('edit-emp').onclick = editarEmpleado;
 
-    const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (e.conyuge ? 1 : 0)], ['bonos', 'Bonos', bonos.length], ['complemento', 'Complemento', comps.length], ['historial', 'Historial', '']];
+    const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (e.conyuge ? 1 : 0)], ['bonos', 'Bonos', bonos.length], ['acciones', 'Acciones', acciones.length], ['complemento', 'Complemento', comps.length], ['historial', 'Historial', '']];
     $('tabs').innerHTML = TABS.map(t => `<button role="tab" data-t="${t[0]}" class="tab px-5 py-3 text-sm text-cg-70 hover:text-cg-100 whitespace-nowrap flex items-center gap-2">${t[1]}${t[2] !== '' ? `<span class="mono text-[11px] px-1.5 bg-cg-20">${t[2]}</span>` : ''}</button>`).join('');
     show(tab, s);
     side(s);
@@ -80,6 +80,16 @@ App.ready(async D => {
   const docMeta = (it, d) => !d ? 'No se encontró en los PDF cargados'
     : d.estado === 'ok' ? `Validado${d.validado_por ? ' por ' + esc(d.validado_por) : ''}${d.validado_en ? ' el ' + new Date(d.validado_en).toLocaleDateString('es-VE') : ''}${d.origen ? `<br/><span class="mono text-[11px] text-cg-60">${esc(d.origen)}</span>` : ''}`
     : `Confianza ${d.confianza}% · ${esc(d.detalle || 'pendiente de confirmar')}`;
+
+  /* Bonos y acciones: misma línea de tiempo por año */
+  const anual = clase => {
+      const acc = clase === 'accion', regs = acc ? acciones : bonos;
+      const ys = [...new Set(regs.map(b => b.anio))].sort((a, b) => b - a);
+      const barra = editar ? `<div class="flex justify-between items-center mb-3 anim"><span class="text-xs text-cg-70">${acc ? 'Los documentos de acciones llegan por la carga anual' : 'Los bonos llegan por la carga anual'} o se registran aquí uno a uno.</span><button data-add-bono="${clase}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">add</span>${acc ? 'Agregar documento' : 'Agregar bono'}</button></div>` : '';
+      if (!ys.length) return barra + `<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">${acc ? 'trending_up' : 'payments'}</span>No hay ${acc ? 'documentos de acciones' : 'bonos'} asociados a este empleado.</div>`;
+      return `${barra}<div class="bg-white p-6"><ol class="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-px before:bg-cg-20 space-y-6">${ys.map(y => { const items = regs.filter(b => b.anio === y); return `<li class="relative anim"><span class="absolute -left-[22px] top-0.5 w-3 h-3 bg-ib-60 ring-4 ring-white"></span><div class="font-semibold mb-2">${y}</div>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.id}" data-clase="${clase}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3 relative group/b">${editar ? `<span data-del-bono="${b.id}" data-clase="${clase}" class="absolute top-1.5 right-1.5 p-0.5 text-cg-50 hover:text-er opacity-0 group-hover/b:opacity-100" title="Quitar este registro"><span class="ms text-[16px]">delete</span></span>` : ''}<div class="text-sm font-medium pr-5">${esc(b.tipo)}</div><div class="mono text-[11px] text-cg-60 mt-1">${App.fmt(b.fecha)}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">${b.tiene_archivo ? 'description' : 'inventory_2'}</span>${b.tiene_archivo ? esc(b.pag) : 'Sin PDF (físico)'}</div></button>`).join('')}</div></li>`; }).join('')}</ol></div>`;
+    };
 
   const P = {
     docs: s => {
@@ -96,20 +106,15 @@ App.ready(async D => {
       ${otros.map(d => `<div class="anim bg-white p-4 flex flex-col gap-3 border-t-[3px] border-wr"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2"><span class="ms text-cg-60">help</span><span class="font-medium text-sm">Página no reconocida</span></div>${App.chip('rev')}</div><div class="text-xs text-cg-70 min-h-[32px] mono">${esc(d.origen)}</div><div class="flex gap-2"><a href="bandeja.html" class="h-8 px-3 bg-wr-tx text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Elegir tipo</a></div></div>`).join('')}</div>`;
     },
     familia: () => `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      ${e.conyuge ? `<div class="anim bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">favorite</span></div><div class="flex-1 min-w-0"><div class="text-[11px] uppercase tracking-wider text-cg-60">Cónyuge</div><div class="font-medium">${esc(e.conyuge.nombre)}</div></div>${editar ? `<button data-fam="${e.conyuge.id}" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar"><span class="ms text-[18px]">edit</span></button>` : ''}</div><div class="flex items-center justify-between text-sm"><span class="mono text-xs">${esc(e.conyuge.ci) || '—'}</span>${App.chip(e.cells.matrimonio || 'na')}</div><div class="text-xs text-cg-60 mt-2">Soporte: Acta de matrimonio</div></div>` : ''}
+      ${e.conyuge ? `<div class="anim bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">favorite</span></div><div class="flex-1 min-w-0"><div class="text-[11px] uppercase tracking-wider text-cg-60">Cónyuge</div><div class="font-medium">${esc(e.conyuge.nombre)}</div></div>${editar ? `<button data-fam="${e.conyuge.id}" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar"><span class="ms text-[18px]">edit</span></button>` : ''}</div><div class="flex items-center justify-between text-sm"><span class="mono text-xs">${esc(e.conyuge.ci) || '—'}</span>${App.chip(e.cells.matrimonio || 'na')}</div><div class="text-xs text-cg-60 mt-2">Soporte: acta de matrimonio o concubinato</div></div>` : ''}
       ${e.hijos.map((h, i) => `<div class="anim bg-white p-5 ${App.kidState(h.nac) === 'pronto' ? 'ring-2 ring-wr' : ''}"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">child_care</span></div><div class="flex-1 min-w-0"><div class="text-[11px] uppercase tracking-wider text-cg-60">Hijo(a) ${i + 1}</div><div class="font-medium truncate">${esc(h.nombre)}</div></div>${editar ? `<button data-fam="${h.id}" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar"><span class="ms text-[18px]">edit</span></button>` : ''}</div>
         <div class="grid grid-cols-3 gap-2 text-sm mb-3"><div><div class="text-[11px] text-cg-60">Nacimiento</div><div class="mono text-xs">${App.fmt(h.nac)}</div></div><div><div class="text-[11px] text-cg-60">Edad</div><div class="font-semibold">${h.nac ? App.age(h.nac) + ' años' : '—'}</div></div><div><div class="text-[11px] text-cg-60">Cumple 21</div><div class="mono text-xs">${h.nac ? App.fmtD(App.d21(h.nac)) : '—'}</div></div></div>
         <div class="flex items-center justify-between">${App.kidTag(h.nac)}${App.chip(h.doc)}</div></div>`).join('')}
       ${!e.hijos.length && !e.conyuge ? '<div class="bg-white p-10 text-center text-cg-60 md:col-span-2"><span class="ms text-[36px] block mb-2">group_off</span>Sin familiares registrados.</div>' : ''}
       ${editar ? `<div class="md:col-span-2 flex gap-2 anim"><button data-add="hijo" class="h-9 px-4 bg-white hover:bg-cg-20 text-sm flex items-center gap-2"><span class="ms text-[18px]">person_add</span>Agregar hijo(a)</button>${e.conyuge ? '' : '<button data-add="conyuge" class="h-9 px-4 bg-white hover:bg-cg-20 text-sm flex items-center gap-2"><span class="ms text-[18px]">favorite</span>Agregar cónyuge</button>'}</div>` : ''}
       <div class="md:col-span-2 bg-ib-10 text-ib-80 text-xs p-3 flex gap-2 anim"><span class="ms text-[18px]">info</span>La edad se calcula cada día a partir de la fecha de nacimiento, así que el estado del seguro siempre está actualizado. Los hijos también se registran solos al confirmar sus partidas.</div></div>`,
-    bonos: () => {
-      const ys = [...new Set(bonos.map(b => b.anio))].sort((a, b) => b - a);
-      const barra = editar ? `<div class="flex justify-between items-center mb-3 anim"><span class="text-xs text-cg-70">Los bonos llegan por la carga anual o se registran aquí uno a uno.</span><button data-add-bono class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">add</span>Agregar bono</button></div>` : '';
-      if (!ys.length) return barra + '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">payments</span>No hay bonos asociados a este empleado.</div>';
-      return `${barra}<div class="bg-white p-6"><ol class="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-px before:bg-cg-20 space-y-6">${ys.map(y => { const items = bonos.filter(b => b.anio === y); return `<li class="relative anim"><span class="absolute -left-[22px] top-0.5 w-3 h-3 bg-ib-60 ring-4 ring-white"></span><div class="font-semibold mb-2">${y}</div>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.id}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3 relative group/b">${editar ? `<span data-del-bono="${b.id}" class="absolute top-1.5 right-1.5 p-0.5 text-cg-50 hover:text-er opacity-0 group-hover/b:opacity-100" title="Quitar este bono"><span class="ms text-[16px]">delete</span></span>` : ''}<div class="text-sm font-medium pr-5">${esc(b.tipo)}</div><div class="mono text-[11px] text-cg-60 mt-1">${App.fmt(b.fecha)}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">${b.tiene_archivo ? 'description' : 'inventory_2'}</span>${b.tiene_archivo ? esc(b.pag) : 'Sin PDF (físico)'}</div></button>`).join('')}</div></li>`; }).join('')}</ol></div>`;
-    },
+    bonos: () => anual('bono'),
+    acciones: () => anual('accion'),
     complemento: () => {
       const peso = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
       const icono = c => c.tipo_mime === 'application/pdf' ? 'picture_as_pdf' : 'image';
@@ -122,7 +127,7 @@ App.ready(async D => {
       : '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">folder_open</span>La carpeta de complemento está vacía.</div>'}`;
     },
     historial: () => {
-      const IC = { carga: 'upload_file', validacion: 'task_alt', consulta: 'visibility', empleado: 'edit', bono: 'payments', config: 'settings' };
+      const IC = { carga: 'upload_file', validacion: 'task_alt', consulta: 'visibility', empleado: 'edit', bono: 'payments', accion: 'trending_up', solicitud: 'outgoing_mail', config: 'settings' };
       return `<div class="bg-white"><div class="px-5 py-3 bg-cg-10 text-xs text-cg-70 flex items-center gap-2"><span class="ms text-[16px] text-ok-tx">lock</span>Cada consulta, carga o modificación queda registrada.</div><ul class="divide-y divide-cg-20">${hist.map(h => `<li class="flex items-center gap-4 px-5 py-3 anim"><span class="ms text-cg-60">${IC[h.accion] || 'history'}</span><div class="flex-1"><div class="text-sm">${esc(h.detalle)}</div><div class="text-xs text-cg-60">${esc(h.usuario)}</div></div><span class="mono text-[11px] text-cg-60">${new Date(h.fecha).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}</span></li>`).join('') || '<li class="px-5 py-8 text-center text-sm text-cg-60">Sin movimientos registrados.</li>'}</ul></div>`;
     }
   };
@@ -133,9 +138,13 @@ App.ready(async D => {
   };
 
   const side = s => {
+    const ultSol = hist.find(h => h.accion === 'solicitud');
     const alertas = e.hijos.filter(h => App.kidState(h.nac) === 'pronto');
     const desde = bonos.length ? Math.min(...bonos.map(b => b.anio)) : null;
     $('side').innerHTML = `
+      ${e.alertas.map((a, i) => `<div class="bg-white anim"><div class="px-4 py-3 bg-er-bg flex items-center gap-2 font-semibold text-sm text-er-tx"><span class="ms">notification_important</span>${esc(a.titulo)}</div>
+        <div class="p-4 space-y-3 text-sm"><p class="text-cg-70">${esc(a.detalle)}</p>${ultSol ? `<p class="text-xs text-wr-tx flex items-center gap-1"><span class="ms text-[15px]">schedule_send</span>Solicitada el ${new Date(ultSol.fecha).toLocaleDateString('es-VE')} por ${esc(ultSol.usuario)}</p>` : ''}
+        ${editar ? `<div class="flex gap-2"><button data-sol="${i}" class="h-9 flex-1 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center justify-center gap-2"><span class="ms text-[16px]">content_copy</span>${ultSol ? 'Volver a solicitar' : 'Copiar solicitud'}</button><a href="adjuntar.html?id=${enc}" class="h-9 px-3 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-1"><span class="ms text-[16px]">upload_file</span>Adjuntar</a></div>` : ''}</div></div>`).join('')}
       ${alertas.map(h => `<div class="bg-white anim"><div class="px-4 py-3 bg-wr-bg flex items-center justify-between"><span class="font-semibold text-sm flex items-center gap-2"><span class="ms text-wr-tx">health_and_safety</span>Alerta de seguro</span><span class="mono text-xs font-bold text-wr-tx">${App.days21(h.nac)} DÍAS</span></div>
         <div class="p-4 space-y-2 text-sm"><div class="font-medium">${esc(h.nombre)}</div><div class="text-xs text-cg-70">Cumple 21 años el <strong>${App.fmtD(App.d21(h.nac))}</strong>. A partir de esa fecha cambia su condición en el seguro.</div>
         <a href="indicadores.html" class="mt-2 h-9 w-full bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center justify-center gap-2"><span class="ms text-[16px]">monitoring</span>Ver indicadores de seguro</a></div></div>`).join('')}
@@ -144,6 +153,7 @@ App.ready(async D => {
         <button id="lista" class="mt-4 h-9 w-full bg-cg-10 hover:bg-cg-20 text-sm flex items-center justify-center gap-2"><span class="ms text-[16px]">content_copy</span>Copiar lista para solicitar al empleado</button>` : '<p class="text-sm text-ok-tx flex items-center gap-2"><span class="ms">check_circle</span>No hay pendientes.</p>'}</div></div>
       <div class="bg-white anim"><div class="px-4 py-3 bg-cg-10 font-semibold text-sm flex items-center gap-2"><span class="ms text-[18px] text-ib-60">payments</span>Bonos registrados</div>
         <div class="p-4 flex items-baseline justify-between"><span class="text-3xl font-light" data-count="${bonos.length}">0</span><span class="text-xs text-cg-60">${desde ? 'desde ' + desde : ''}</span></div></div>`;
+    $('side').querySelectorAll('[data-sol]').forEach(b => { b.onclick = async () => { if (await App.solicitar(e, e.alertas[+b.dataset.sol])) refrescar(); }; });
     const li = $('lista');
     if (li) li.onclick = () => { const txt = `Documentos pendientes de ${e.nombre}:\n` + s.faltan.map(f => '- ' + f.label).join('\n'); try { navigator.clipboard.writeText(txt); } catch (err) {} App.toast('Lista copiada', 'ok', 'Pégala en un correo o mensaje para el empleado.'); };
     App.animate($('side'));
@@ -189,7 +199,7 @@ App.ready(async D => {
       try {
         await App.api(`/api/empleados/${enc}/familiares${f ? '/' + f.id : ''}`, { method: f ? 'PATCH' : 'POST', body });
         App.closeDrawer();
-        if (conyuge && !f) App.toast('Cónyuge registrado', 'ok', e.cells.matrimonio === 'na' || !e.cells.matrimonio ? 'Ahora el expediente exige el acta de matrimonio.' : ''); else App.toast('Datos familiares guardados', 'ok');
+        if (conyuge && !f) App.toast('Cónyuge registrado', 'ok', e.cells.matrimonio === 'na' || !e.cells.matrimonio ? 'Ahora el expediente exige el acta de matrimonio o concubinato.' : ''); else App.toast('Datos familiares guardados', 'ok');
         refrescar();
       } catch (err) {}
     };
@@ -203,13 +213,13 @@ App.ready(async D => {
   const editarEmpleado = () => {
     const inp = (n, l, v, t = 'text') => `<div><label class="block text-xs text-cg-70 mb-1">${l}</label><input name="${n}" type="${t}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(v || '')}"/></div>`;
     const sel = (n, l, v, ops) => `<div><label class="block text-xs text-cg-70 mb-1">${l}</label><select name="${n}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${ops.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}${ops.includes(v) ? '' : `<option selected>${esc(v)}</option>`}</select></div>`;
-    const ov = App.drawer('Editar datos del empleado', `<form id="ef" class="grid grid-cols-2 gap-4"><div class="col-span-2">${inp('nombre', 'Nombre completo', e.nombre)}</div>${inp('cedula', 'Cédula', e.ci)}${inp('fecha_ingreso', 'Fecha de ingreso', e.ingreso, 'date')}${inp('cargo', 'Cargo', e.cargo)}${inp('area', 'Área', e.area)}
-      ${sel('estado_civil', 'Estado civil', e.civil, ['Soltero(a)', 'Casado(a)', 'Divorciado(a)', 'Viudo(a)'])}${sel('estado', 'Estado', e.estado, ['Activo', 'Egresado'])}</form>`,
+    const ov = App.drawer('Editar datos del empleado', `<form id="ef" class="grid grid-cols-2 gap-4"><div class="col-span-2">${inp('nombre', 'Nombre completo', e.nombre)}</div><div class="col-span-2">${inp('id', 'N° de empleado (opcional)', App.sinNum(e) ? '' : e.id)}</div>${inp('cedula', 'Cédula', e.ci)}${inp('fecha_ingreso', 'Fecha de ingreso', e.ingreso, 'date')}${inp('cargo', 'Cargo', e.cargo)}${inp('area', 'Área', e.area)}
+      ${sel('estado_civil', 'Estado civil', e.civil, ['Soltero(a)', 'Casado(a)', 'Concubino(a)', 'Divorciado(a)', 'Viudo(a)'])}${sel('estado', 'Estado', e.estado, ['Activo', 'Egresado'])}</form>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="ef-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
     ov.querySelector('#ef-ok').onclick = async () => {
       const body = Object.fromEntries(new FormData(ov.querySelector('#ef')));
       if (!body.fecha_ingreso) body.fecha_ingreso = null;
-      try { await App.api(`/api/empleados/${enc}`, { method: 'PATCH', body }); App.closeDrawer(); App.toast('Datos actualizados', 'ok'); refrescar(); } catch (err) {}
+      try { const r = await App.api(`/api/empleados/${enc}`, { method: 'PATCH', body }); App.closeDrawer(); if (r.id !== e.id) { App.toast('N° de empleado actualizado', 'ok'); setTimeout(() => location.replace('expediente.html?id=' + encodeURIComponent(r.id)), 600); return; } App.toast('Datos actualizados', 'ok'); refrescar(); } catch (err) {}
     };
   };
 
@@ -258,11 +268,11 @@ App.ready(async D => {
     const r = ev.target.closest('[data-rev]'); if (r) { revisar(docs.find(d => d.id === +r.dataset.rev)); return; }
     const db = ev.target.closest('[data-del-bono]'); if (db) {
       ev.stopPropagation();
-      if (db.dataset.sure !== '1') { db.dataset.sure = '1'; db.classList.add('text-er', 'opacity-100'); App.toast('Clic otra vez en la papelera para quitar el bono', 'wr'); return; }
-      App.api(`/api/bonos/${db.dataset.delBono}`, { method: 'DELETE' }).then(() => { App.toast('Bono quitado', 'info'); tab = 'bonos'; refrescar(); }).catch(() => {}); return;
+      if (db.dataset.sure !== '1') { db.dataset.sure = '1'; db.classList.add('text-er', 'opacity-100'); App.toast('Clic otra vez en la papelera para quitarlo', 'wr'); return; }
+      const acc = db.dataset.clase === 'accion'; App.api(`/api/${acc ? 'acciones' : 'bonos'}/${db.dataset.delBono}`, { method: 'DELETE' }).then(() => { App.toast(acc ? 'Documento quitado' : 'Bono quitado', 'info'); tab = acc ? 'acciones' : 'bonos'; refrescar(); }).catch(() => {}); return;
     }
-    if (ev.target.closest('[data-add-bono]')) { App.bonoIndividual(e.id, () => { tab = 'bonos'; refrescar(); }); return; }
-    const b = ev.target.closest('[data-bono]'); if (b) { const x = bonos.find(y => y.id === +b.dataset.bono); App.openDoc(null, `${x.tipo} ${x.anio}`, x.pag, x.tiene_archivo ? App.url(`/api/bonos/lotes/${x.lote_id}/pdf`) + `#page=${x.pagina}` : null); return; }
+    const ab = ev.target.closest('[data-add-bono]'); if (ab) { const acc = ab.dataset.addBono === 'accion'; App.bonoIndividual(e.id, () => { tab = acc ? 'acciones' : 'bonos'; refrescar(); }, ab.dataset.addBono); return; }
+    const b = ev.target.closest('[data-bono]'); if (b) { const acc = b.dataset.clase === 'accion', x = (acc ? acciones : bonos).find(y => y.id === +b.dataset.bono); App.openDoc(null, `${x.tipo} ${x.anio}`, x.pag, x.tiene_archivo ? App.url(`/api/${acc ? 'acciones' : 'bonos'}/lotes/${x.lote_id}/pdf`) + `#page=${x.pagina}` : null); return; }
     const f = ev.target.closest('[data-fam]'); if (f) { const id2 = +f.dataset.fam; familiar(e.conyuge && e.conyuge.id === id2 ? 'conyuge' : 'hijo', e.conyuge && e.conyuge.id === id2 ? e.conyuge : e.hijos.find(h => h.id === id2)); return; }
     const a = ev.target.closest('[data-add]'); if (a) familiar(a.dataset.add);
   });

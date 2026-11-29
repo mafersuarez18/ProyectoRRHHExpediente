@@ -6,6 +6,8 @@ Reglas:
 3. Una página sin coincidencias se considera continuación del documento anterior
    (si ese documento aún no llegó a su número máximo de páginas). Si no, queda
    como "página no reconocida" para que una persona elija el tipo.
+   También es continuación si solo menciona de pasada otro documento (una sola palabra clave,
+   lejos del encabezado): en un contrato es normal que se nombre la cédula o el seguro.
 4. Si la página coincide con el mismo tipo que la anterior pero el documento ya
    tiene el máximo de páginas, empieza un documento nuevo (p. ej. dos partidas seguidas).
 
@@ -21,6 +23,10 @@ RE_CEDULA = re.compile(r"\b([VE])\s*[-.]?\s*(\d{1,2})\.?(\d{3})\.?(\d{3})\b", re
 RE_FECHA = re.compile(r"\b(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4})\b")
 RE_FECHA_TXT = re.compile(r"\b(\d{1,2})\s+de\s+(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
 
+RE_FECHA_DIAS = re.compile(r"\b(\d{1,2})\s+d[ií]as?\s+del\s+mes\s+de\s+(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
+MAX_CHARS_CEDULA = 600
+ENCABEZADO = 300  # caracteres del comienzo de la página donde suele estar el título
+
 
 def normalizar(texto: str) -> str:
     t = unicodedata.normalize("NFD", texto or "")
@@ -33,12 +39,27 @@ def max_paginas(paginas: str) -> int:
     return max(numeros) if numeros else 99
 
 
+def _posicion(norm: str, clave: str) -> int:
+    """Dónde está la palabra clave COMPLETA ("nació" no está en "nacional"). -1 si no está."""
+    m = re.search(rf"(?<!\w){re.escape(normalizar(clave))}(?!\w)", norm)
+    return m.start() if m else -1
+
+
+def parece_cedula(texto: str) -> bool:
+    """Cédula laminada escaneada: muy poco texto, un número de cédula y las etiquetas propias del carnet."""
+    norm = normalizar(texto)
+    return (len(norm) <= 400 and len(cedulas(texto)) == 1
+            and sum(p in norm for p in ("venezolan", "apellidos", "nombres", "vencimiento", "expedicion", "nacimiento")) >= 2)
+
+
 def puntuar(texto: str, tipos: list[dict]) -> list[tuple[dict, list[str]]]:
     """[(tipo, palabras_encontradas)] ordenado de mayor a menor coincidencia."""
     norm = normalizar(texto)
     res = []
     for t in tipos:
-        hallados = [k for k in t["palabras_clave"] if k.strip() and normalizar(k) in norm]
+        if t["key"] == "cedula" and len(norm) > MAX_CHARS_CEDULA:
+            continue  # "cédula de identidad" aparece como casilla o mención en casi cualquier planilla
+        hallados = [k for k in t["palabras_clave"] if k.strip() and _posicion(norm, k) >= 0]
         if hallados:
             res.append((t, hallados))
     res.sort(key=lambda x: (len(x[1]), len(x[1]) / max(1, len(x[0]["palabras_clave"]))), reverse=True)
@@ -55,6 +76,13 @@ def confianza(encontradas: int, total: int) -> int:
 
 def _fmt_cedula(m: re.Match) -> str:
     return f"{m.group(1).upper()}-{m.group(2)}.{m.group(3)}.{m.group(4)}"
+
+
+def formato_cedula(valor: str) -> str:
+    """'v12345678' → 'V-12.345.678'. Si no parece una cédula, la devuelve igual (en mayúsculas)."""
+    v = (valor or "").strip().upper()
+    m = RE_CEDULA.fullmatch(v)
+    return _fmt_cedula(m) if m else v
 
 
 def cedulas(texto: str) -> list[str]:
@@ -74,6 +102,8 @@ def fechas(texto: str) -> list[tuple[int, str]]:
         if 1 <= d <= 31 and 1 <= mes <= 12 and 1900 <= a <= 2100:
             out.append((m.start(), f"{d:02d}/{mes:02d}/{a}"))
     for m in RE_FECHA_TXT.finditer(texto):
+        out.append((m.start(), f"{int(m.group(1)):02d}/{MESES[m.group(2).lower()]:02d}/{m.group(3)}"))
+    for m in RE_FECHA_DIAS.finditer(texto):
         out.append((m.start(), f"{int(m.group(1)):02d}/{MESES[m.group(2).lower()]:02d}/{m.group(3)}"))
     return sorted(out)
 
@@ -97,6 +127,13 @@ def extraer_campo(texto: str, campo: str, cedula_empleado: str = "") -> str:
         elif cedula_empleado in cs:
             return cedula_empleado
         return cs[0] if cs else ""
+    if "fecha" in nc and ("inicio" in nc or "ingreso" in nc):
+        # Nada de tomar la primera fecha que aparezca: en un contrato suele ser la del registro mercantil
+        if fechas(valor):
+            return fechas(valor)[0][1]
+        m = re.search(r"(?:a partir del?|desde el|inici\w+ (?:el|en fecha)|ingres\w+ (?:el|en fecha))\b", texto, re.I)
+        fs = fechas(texto[m.end():m.end() + 80]) if m else []
+        return fs[0][1] if fs else ""
     if "fecha" in nc:
         fs = fechas(valor) or fechas(texto)
         if not fs:
@@ -129,6 +166,17 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     actual = None
     for p in paginas:
         ranking = puntuar(p["texto"], tipos)
+        carnet = next((t for t in tipos if t["key"] == "cedula"), None)
+        if carnet and parece_cedula(p["texto"]) and (not ranking or len(ranking[0][1]) == 1):
+            hallados = next((h for t, h in ranking if t["key"] == "cedula"), ["formato de cédula"])
+            actual = {"tipo": "cedula", "pages": [p["n"]], "conf": 75, "nota": "", "palabras": hallados, "_texto": p["texto"]}
+            grupos.append(actual)
+            continue
+        if ranking and actual and actual["tipo"] and ranking[0][0]["key"] != actual["tipo"]:
+            abierto = len(actual["pages"]) < max_paginas(next(t["paginas"] for t in tipos if t["key"] == actual["tipo"]))
+            norm = normalizar(p["texto"])
+            if abierto and len(ranking[0][1]) == 1 and _posicion(norm, ranking[0][1][0]) > ENCABEZADO:
+                ranking = []  # mención de pasada
         if ranking:
             tipo, hallados = ranking[0]
             conf = confianza(len(hallados), len(tipo["palabras_clave"]))
@@ -164,7 +212,7 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     for i, g in enumerate(grupos, 1):
         tipo = por_key.get(g["tipo"])
         campos = extraer_datos(g["_texto"], tipo["campos"], cedula_empleado) if tipo else []
-        vacios = [c for c, v in campos if not v]
+        vacios = [c for c, v in campos if not v and c != "Cargo"]
         if vacios and g["conf"] >= 90:
             g["conf"] = 85
         if vacios and not g["nota"]:

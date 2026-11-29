@@ -5,6 +5,8 @@
 Crea:
   Perez_Maria_PDF1.pdf  (11 páginas: contrato 3, IVSS 2, riesgo 1, cédula 1, seguro de vida 4)
   Perez_Maria_PDF2.pdf  (4 páginas: acta de matrimonio, 2 partidas, y un croquis sin palabras clave)
+  Nuevo_Empleado.pdf (5 páginas: contrato, IVSS, su cédula, la cédula de su cónyuge y acciones; no está en la demo y no trae acta)
+  Acciones_2026.pdf (una página por empleado: unas con cédula, otras solo con N° de empleado, una sin identificar)
   Bonos_2026_vacacional.pdf (una página por empleado demo; una con cédula ilegible)
 """
 import sys
@@ -76,11 +78,36 @@ def bonos():
     return d
 
 
+def nuevo_empleado():
+    d = Doc()
+    d.pagina("CONTRATO DE TRABAJO", ["IBM de Venezuela, S.A., en lo sucesivo LA EMPRESA, y el ciudadano Pedro Luis Gómez Arias,",
+                                     "Cédula: V-17.222.333, en lo sucesivo EL TRABAJADOR, celebran el presente contrato por tiempo indeterminado.",
+                                     "N° empleado: IBM-0815", "Cargo: Analista de Datos", "Departamento: Cloud & AI",
+                                     "Tipo de contrato: Tipo A", "Fecha de inicio: 03/02/2025", RELLENO], "IBM de Venezuela")
+    d.pagina("REGISTRO DE ASEGURADO - FORMA 14-02", ["Instituto Venezolano de los Seguros Sociales (IVSS)", "Cédula: V-17.222.333",
+                                                     "Fecha de ingreso: 03/02/2025", RELLENO])
+    d.pagina("CÉDULA DE IDENTIDAD", ["República Bolivariana de Venezuela", "V-17.222.333", "APELLIDOS GOMEZ ARIAS", "NOMBRES PEDRO LUIS"])
+    d.pagina("CÉDULA DE IDENTIDAD", ["República Bolivariana de Venezuela", "V-18.444.555", "Nombres: Laura Díaz Romero"])
+    d.pagina("EMPLOYEES STOCK PURCHASE PLAN", ["Employee: Pedro Luis Gómez Arias", "Fecha: 15/03/2025", RELLENO])
+    return d
+
+
+def acciones():
+    from app.seed import EMPLEADOS  # noqa: E402
+    d = Doc()
+    for i, (eid, nombre, ci, *_r) in enumerate(EMPLEADOS[:6]):
+        ident = [f"C.I.: {ci}"] if i < 3 else [f"Employee ID: {eid}"] if i < 5 else []
+        d.pagina("EMPLOYEES STOCK PURCHASE PLAN 2026", [f"Employee: {nombre}"] + ident + ["Shares purchased: according to plan"], "IBM")
+    return d
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     DESTINO.mkdir(parents=True, exist_ok=True)
     a, b = expediente()
     a.output(str(DESTINO / "Perez_Maria_PDF1.pdf"))
     b.output(str(DESTINO / "Perez_Maria_PDF2.pdf"))
+    nuevo_empleado().output(str(DESTINO / "Nuevo_Empleado.pdf"))
+    acciones().output(str(DESTINO / "Acciones_2026.pdf"))
     bonos().output(str(DESTINO / "Bonos_2026_vacacional.pdf"))
     print("PDF de ejemplo creados en", DESTINO)

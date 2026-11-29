@@ -8,10 +8,15 @@ from ..config import STORAGE_DIR, UMBRAL_CONFIANZA
 from ..db import SessionLocal
 from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
 from . import pdf
-from .clasificador import _por_etiqueta, cedulas, clasificar, extraer_datos, similitud
-from .completitud import tipo_dict
+from .clasificador import _por_etiqueta, cedulas, clasificar, extraer_datos, formato_cedula, parece_cedula, similitud
+from .acciones import fecha_documento, registrar_desde_pdf
+from .autollenado import completar
+from .identidad import nombre_en_cedula
+from .completitud import ACCIONES, CEDULA_CONYUGE, tipo_dict
 
 log = logging.getLogger("rrhh.cargas")
+DIF_CEDULA_PAREJA = 8_000_000  # diferencia de número de cédula típica entre personas de edad parecida
+SIN_NOMBRE = "Cónyuge (nombre por completar)"
 COMPLEMENTO = "__complemento"  # valor especial de "tipo" en la revisión
 
 
@@ -28,29 +33,42 @@ def origen_paginas(paginas_carga: list[dict], numeros: list[int]) -> str:
     return " + ".join(partes)
 
 
+def _numero(ci: str) -> int:
+    return int(re.sub(r"\D", "", ci) or 0)
+
+
 def revisar_cedulas_ajenas(grupos: list[dict], paginas: list[dict], cedula_emp: str, familiares: list[dict],
-                           tipo_hijo: dict | None) -> None:
+                           tipo_hijo: dict | None, tipo_cony: dict | None = None) -> None:
     """Una "cédula" cuyo número no es el del empleado casi siempre es de un familiar.
 
-    - Si coincide con la del cónyuge: se deja como cédula pero se marca para revisión.
-    - Si no: se propone como "Partida / CI de hijo" (con el hijo ya registrado si la cédula coincide),
-      con confianza baja para que una persona confirme a qué hijo corresponde.
+    - Del cónyuge, si coincide con el cónyuge registrado, si aparece en el acta de la misma carga o, cuando no hay
+      cónyuge registrado, si el número es cercano al del empleado (en Venezuela el número va con la edad).
+    - Si no: se propone como "Partida / CI de hijo" (con el hijo ya registrado si la cédula coincide).
+    Siempre con confianza baja, para que una persona confirme de quién es.
     familiares: [{id, parentesco, nombre, cedula}]
     """
     texto_de = {p["n"]: p["texto"] for p in paginas}
+    cony = next((f for f in familiares if f["parentesco"] == "conyuge"), None)
+    en_actas = {ci for g in grupos if g["tipo"] == "matrimonio" for n in g["pages"] for ci in cedulas(texto_de.get(n, ""))}
     for g in grupos:
-        if g["tipo"] != "cedula":
+        if g["tipo"] != "cedula" or not cedula_emp:
             continue
         texto = "\n".join(texto_de.get(n, "") for n in g["pages"])
         encontradas = cedulas(texto)
         if not encontradas or cedula_emp in encontradas:
             continue
         ci = encontradas[0]
+        nombre = nombre_en_cedula(texto) or " ".join(x for x in ((_por_etiqueta(texto, "Nombres") or _por_etiqueta(texto, "Nombre")), _por_etiqueta(texto, "Apellidos")) if x)[:160]
         fam = next((f for f in familiares if f["cedula"] and f["cedula"] == ci), None)
-        if fam and fam["parentesco"] == "conyuge":
+        cercana = ci[0] == cedula_emp[:1] == "V" and abs(_numero(ci) - _numero(cedula_emp)) <= DIF_CEDULA_PAREJA
+        sin_otro_cony = cony is None or not cony["cedula"]
+        if (fam and fam["parentesco"] == "conyuge") or (fam is None and (ci in en_actas or (cercana and sin_otro_cony))):
             g["conf"] = min(g["conf"], 60)
-            g["nota"] = (f"La cédula {ci} es del cónyuge ({fam['nombre']}), no del empleado. "
-                         "Puede enviarla a la carpeta de complemento o descartarla.")
+            de = f"del cónyuge ({fam['nombre']})" if fam else "del cónyuge o concubino(a), según parece"
+            g["nota"] = f"La cédula {ci} es {de}, no del empleado. Confirme de quién es."
+            if tipo_cony:
+                g.update(tipo=tipo_cony["key"], label=tipo_cony["nombre"], hijo=False, familiar_id=None,
+                         fields=[["Nombre del cónyuge", nombre or (fam["nombre"] if fam else "")], ["Cédula del cónyuge", ci]])
             continue
         if not tipo_hijo:
             g["conf"] = min(g["conf"], 60)
@@ -59,22 +77,45 @@ def revisar_cedulas_ajenas(grupos: list[dict], paginas: list[dict], cedula_emp: 
         campos = extraer_datos(texto, tipo_hijo["campos"], cedula_emp)
         for c in campos:  # en una cédula el nombre suele venir como "Nombres:" / "Nombre:"
             if "nombre" in c[0].lower() and not c[1]:
-                c[1] = (_por_etiqueta(texto, "Nombres") or _por_etiqueta(texto, "Nombre"))[:160]
+                c[1] = nombre
         g.update(tipo=tipo_hijo["key"], label=tipo_hijo["nombre"], hijo=True, conf=60,
                  fields=campos + [["Cédula del hijo", ci]],
                  familiar_id=fam["id"] if fam else None,
                  nota=f"Cédula {ci}: no es la del empleado ({cedula_emp}). Parece de un hijo(a); confirme a cuál corresponde.")
 
 
+def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
+    """Clasifica las páginas ya leídas. Si la carga todavía no tiene empleado, no puede vincular familiares."""
+    emp = db.get(Empleado, carga.empleado_id) if carga.empleado_id else None
+    tipos = [tipo_dict(t) for t in db.query(TipoDocumento).filter_by(activo=True).order_by(TipoDocumento.orden)]
+    for t in tipos:
+        t["palabras_clave"], t["campos"] = t["keywords"], t["extraer"]
+    cedula = emp.cedula if emp else ""
+    fams = list(emp.familiares) if emp else []
+    grupos = clasificar(paginas, tipos, cedula)
+    revisar_cedulas_ajenas(grupos, paginas, cedula, [{"id": f.id, "parentesco": f.parentesco, "nombre": f.nombre, "cedula": f.cedula} for f in fams],
+                           next((t for t in tipos if t["regla"] == "por_hijo"), None), next((t for t in tipos if t["key"] == CEDULA_CONYUGE), None))
+    completar(grupos, paginas, emp)
+    hijos = [f for f in fams if f.parentesco == "hijo"]
+    paginas = [dict(p) for p in paginas]  # copia: así SQLAlchemy detecta el cambio del JSON
+    for g in grupos:
+        g["origen"] = origen_paginas(paginas, g["pages"])
+        g.setdefault("familiar_id", None)
+        if g["hijo"] and not g["familiar_id"]:
+            nombre = next((v for c, v in g["fields"] if "nombre" in c.lower()), "")
+            if nombre and hijos:
+                mejor = max(hijos, key=lambda h: similitud(h.nombre, nombre))
+                if similitud(mejor.nombre, nombre) >= 0.75:
+                    g["familiar_id"] = mejor.id
+        for p in g["pages"]:
+            paginas[p - 1]["tipo"], paginas[p - 1]["conf"] = g["tipo"], g["conf"]
+    carga.paginas, carga.grupos = paginas, grupos
+
+
 def procesar_carga(carga_id: int) -> None:
     db = SessionLocal()
     try:
         carga = db.get(Carga, carga_id)
-        emp = db.get(Empleado, carga.empleado_id)
-        tipos = [tipo_dict(t) for t in db.query(TipoDocumento).filter_by(activo=True).order_by(TipoDocumento.orden)]
-        for t in tipos:
-            t["palabras_clave"], t["campos"] = t["keywords"], t["extraer"]
-
         paginas, offset = [], 0
         for a, arch in enumerate(carga.archivos):
             def avance(n, base=offset):
@@ -83,25 +124,11 @@ def procesar_carga(carga_id: int) -> None:
             for p in pdf.texto_paginas(STORAGE_DIR / arch["ruta"], avance):
                 paginas.append({"n": len(paginas) + 1, "archivo": a, "indice": p["indice"],
                                 "chars": len(p["texto"].strip()), "ocr": p["ocr"], "texto": p["texto"][:6000]})
+                if p["ocr"] and parece_cedula(p["texto"]):
+                    paginas[-1]["carnet"] = pdf.leer_carnet(STORAGE_DIR / arch["ruta"], p["indice"])
             offset += arch["paginas"]
 
-        grupos = clasificar(paginas, tipos, emp.cedula)
-        familiares = [{"id": f.id, "parentesco": f.parentesco, "nombre": f.nombre, "cedula": f.cedula} for f in emp.familiares]
-        revisar_cedulas_ajenas(grupos, paginas, emp.cedula, familiares, next((t for t in tipos if t["regla"] == "por_hijo"), None))
-        hijos = [f for f in emp.familiares if f.parentesco == "hijo"]
-        for g in grupos:
-            g["origen"] = origen_paginas(paginas, g["pages"])
-            g.setdefault("familiar_id", None)
-            if g["hijo"] and not g["familiar_id"]:
-                nombre = next((v for c, v in g["fields"] if "nombre" in c.lower()), "")
-                if nombre and hijos:
-                    mejor = max(hijos, key=lambda h: similitud(h.nombre, nombre))
-                    if similitud(mejor.nombre, nombre) >= 0.75:
-                        g["familiar_id"] = mejor.id
-            for p in g["pages"]:
-                paginas[p - 1]["tipo"], paginas[p - 1]["conf"] = g["tipo"], g["conf"]
-
-        carga.paginas, carga.grupos = paginas, grupos
+        armar_grupos(db, carga, paginas)
         carga.procesadas, carga.estado = len(paginas), "por_revisar"
         db.commit()
     except Exception as exc:  # noqa: BLE001
@@ -124,13 +151,36 @@ def _fecha_iso(texto: str):
         return None
 
 
+def aplicar_conyuge(db, emp: Empleado, datos: dict, completar: bool = False) -> None:
+    """Registra al cónyuge con los datos de su acta o de su cédula. completar=True: no pisa lo ya registrado."""
+    nombre = next((v for k, v in datos.items() if "nombre" in k.lower()), "").strip()
+    ci = formato_cedula(next((v for k, v in datos.items() if "cédula" in k.lower() or "cedula" in k.lower()), ""))
+    if ci == emp.cedula:
+        ci = ""
+    if not nombre and not (completar and ci):
+        return
+    cony = next((f for f in emp.familiares if f.parentesco == "conyuge"), None)
+    if cony is None:
+        cony = Familiar(parentesco="conyuge", nombre=nombre or SIN_NOMBRE, cedula=ci)
+        emp.familiares.append(cony)
+    else:
+        if nombre and (not completar or cony.nombre == SIN_NOMBRE):
+            cony.nombre = nombre
+        if ci and not (completar and cony.cedula):
+            cony.cedula = ci
+    db.flush()
+
+
 def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
     """Crea un Documento (PDF separado) por grupo. Los no confirmados quedan en la bandeja."""
     emp = db.get(Empleado, carga.empleado_id)
     tipos = {t.key: t for t in db.query(TipoDocumento)}
     rutas = [STORAGE_DIR / a["ruta"] for a in carga.archivos]
     carpeta = Path("expedientes") / emp.id
-    creados = pendientes = descartados = complementos = 0
+    creados = pendientes = descartados = complementos = acciones = 0
+    for g in grupos:  # antes de guardar nada: los de acciones necesitan su fecha
+        if g.get("tipo") == ACCIONES and g.get("confirmado") and not g.get("descartar"):
+            fecha_documento({k: v for k, v in (g.get("fields") or [])})
 
     for g in grupos:
         if g.get("descartar"):
@@ -153,6 +203,12 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         datos = {k: v for k, v in (g.get("fields") or [])}
         confirmado = bool(g.get("confirmado")) and tipo is not None
 
+        if confirmado and tipo.key == ACCIONES:  # no va al checklist: se guarda en su año
+            registrar_desde_pdf(db, emp, fecha_documento(datos), [(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]],
+                                f"{origen_paginas(carga.paginas, g['pages'])} (carga {carga.id})")
+            acciones += 1
+            continue
+
         familiar_id = g.get("familiar_id")
         if tipo and tipo.regla == "por_hijo" and confirmado:
             nombre = next((v for k, v in datos.items() if "nombre" in k.lower()), "").strip()
@@ -171,17 +227,13 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
                 if ci_hijo:
                     fam.cedula = ci_hijo
                 familiar_id = fam.id
-        if tipo and tipo.regla == "casado" and confirmado:
-            nombre = next((v for k, v in datos.items() if "nombre" in k.lower()), "").strip()
-            ci = next((v for k, v in datos.items() if "cédula" in k.lower() or "cedula" in k.lower()), "").strip()
-            cony = next((f for f in emp.familiares if f.parentesco == "conyuge"), None)
-            if nombre:
-                if cony is None:
-                    cony = Familiar(empleado_id=emp.id, parentesco="conyuge", nombre=nombre)
-                    db.add(cony)
-                cony.nombre = nombre
-                if ci:
-                    cony.cedula = ci
+        if confirmado and tipo.key == "contrato":  # completa la ficha, sin pisar lo que ya tenga
+            if not emp.fecha_ingreso:
+                emp.fecha_ingreso = _fecha_iso(datos.get("Fecha de inicio", ""))
+            if not emp.cargo:
+                emp.cargo = (datos.get("Cargo") or "").strip()[:120]
+        if confirmado and (tipo.regla == "casado" or tipo.key == CEDULA_CONYUGE):
+            aplicar_conyuge(db, emp, datos, completar=tipo.key == CEDULA_CONYUGE)
 
         paginas = [(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]]
         doc = Documento(empleado_id=emp.id, tipo_key=tipo.key if tipo else None, familiar_id=familiar_id,
@@ -208,7 +260,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
 
     carga.estado = "confirmada"
     db.commit()
-    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos}
+    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos, "acciones": acciones}
 
 
 def es_alta(conf: int) -> bool:

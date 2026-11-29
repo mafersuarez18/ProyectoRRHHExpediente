@@ -1,7 +1,7 @@
-"""Procesamiento de lotes de bonos: un PDF por año/tipo con todos los empleados.
+"""Procesamiento de lotes anuales (bonos y beneficio de acciones): un PDF por año/tipo con todos los empleados.
 
-Por cada página se buscan cédulas. Si la cédula coincide con un empleado, el bono
-se asigna solo. Si no (cédula ilegible o ausente), queda en "Sin asignar" con el
+Por cada página se buscan cédulas. Si la cédula coincide con un empleado, el registro
+se asigna solo. En acciones también vale el N° de empleado (esos documentos pueden no traer cédula). Si no (cédula ilegible o ausente), queda en "Sin asignar" con el
 empleado más parecido como sugerencia, para que una persona lo confirme.
 """
 import logging
@@ -9,7 +9,7 @@ import re
 
 from ..config import STORAGE_DIR
 from ..db import SessionLocal
-from ..models import Bono, Empleado, LoteBono
+from ..models import Accion, Bono, Empleado, LoteAccion, LoteBono
 from . import pdf
 from .clasificador import cedulas, normalizar, similitud
 
@@ -56,10 +56,24 @@ def sugerir(texto: str, empleados: list[Empleado]) -> dict:
             "coincidencia": round(puntaje * 100)}
 
 
-def procesar_lote(lote_id: int) -> None:
+def por_numero(texto: str, empleados: list[Empleado]) -> list[Empleado]:
+    """Empleados cuyo N° aparece en el texto. Un número sin letras solo vale junto a su etiqueta."""
+    norm = normalizar(texto)
+    salida = []
+    for e in empleados:
+        n = re.escape(normalizar(e.id))
+        if e.id.isdigit():
+            n = r"(?:empleado|employee|serial|ficha)[a-z ]{0,12}[:#n°º.\s]*" + n
+        if re.search(rf"(?<![\w-]){n}(?![\w-])", norm):
+            salida.append(e)
+    return salida
+
+
+def procesar_lote(lote_id: int, clase: str = "bono") -> None:
+    Lote, Registro = (LoteAccion, Accion) if clase == "accion" else (LoteBono, Bono)
     db = SessionLocal()
     try:
-        lote = db.get(LoteBono, lote_id)
+        lote = db.get(Lote, lote_id)
         ruta = STORAGE_DIR / lote.archivo
         empleados = db.query(Empleado).all()
         por_ci = {e.cedula: e for e in empleados}
@@ -71,18 +85,22 @@ def procesar_lote(lote_id: int) -> None:
         for p in pdf.texto_paginas(ruta, avance):
             n = p["indice"] + 1
             encontrados = [por_ci[c] for c in cedulas(p["texto"]) if c in por_ci]
+            # Si la página trae una cédula desconocida, es de otra persona: no se usa el N° de empleado
+            if not encontrados and clase == "accion" and not cedulas(p["texto"]):
+                candidatos = por_numero(p["texto"], empleados)
+                encontrados = candidatos if len(candidatos) == 1 else []
             if encontrados:
                 for e in encontrados:
-                    db.add(Bono(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, empleado_id=e.id,
+                    db.add(Registro(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, empleado_id=e.id,
                                 nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100))
             else:
-                db.add(Bono(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, **sugerir(p["texto"], empleados)))
+                db.add(Registro(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, **sugerir(p["texto"], empleados)))
         lote.estado = "listo"
         db.commit()
     except Exception as exc:  # noqa: BLE001
-        log.exception("Error procesando lote de bonos %s", lote_id)
+        log.exception("Error procesando lote de %s %s", clase, lote_id)
         db.rollback()
-        lote = db.get(LoteBono, lote_id)
+        lote = db.get(Lote, lote_id)
         lote.estado, lote.error = "error", str(exc)
         db.commit()
     finally:

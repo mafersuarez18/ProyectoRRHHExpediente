@@ -56,8 +56,8 @@ def leer_empleados(contenido: bytes) -> tuple[list[dict], list[str]]:
         row = list(row) + [None] * (8 - len(row))
         try:
             num, nombre, ci = (str(row[0] or "").strip(), str(row[1] or "").strip(), str(row[2] or "").strip().upper())
-            if not (num and nombre and ci):
-                raise ValueError("N° de empleado, nombre y cédula son obligatorios")
+            if not (nombre and ci):
+                raise ValueError("Nombre y cédula son obligatorios")
             filas.append({"id": num, "nombre": nombre, "cedula": ci, "cargo": str(row[3] or "").strip(),
                           "area": str(row[4] or "").strip(), "fecha_ingreso": _fecha(row[5]),
                           "estado_civil": str(row[6] or "Soltero(a)").strip(), "estado": str(row[7] or "Activo").strip()})

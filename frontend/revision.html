@@ -5,8 +5,8 @@
 <title>Revisar clasificación · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
-<link rel="stylesheet" href="assets/app.css"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
 </head>
 <body data-page="revision">
 <main id="main"><div class="p-6 pb-28 space-y-4 max-w-[1600px]">
@@ -36,20 +36,90 @@
 
   <div class="fixed bottom-0 left-0 lg:left-60 right-0 h-16 bg-white shadow-[0_-2px_8px_rgba(0,0,0,.08)] z-40 px-6 flex items-center justify-between gap-4">
     <a id="discard" href="#" class="h-10 px-4 text-er hover:bg-er-bg text-sm font-semibold flex items-center gap-2"><span class="ms text-[18px]">delete_sweep</span><span>Descartar carga</span></a>
+    <button id="releer" hidden class="h-10 px-4 hover:bg-cg-10 text-sm flex items-center gap-2 mr-auto" title="Lee otra vez los PDF ya subidos"><span class="ms text-[18px]">refresh</span><span>Volver a leer</span></button>
     <div class="flex items-center gap-4"><div class="text-right hidden md:block"><div class="text-sm font-semibold" id="prog"></div><div class="text-[11px] text-cg-60">Los de confianza alta ya vienen confirmados · lo no confirmado va a la bandeja</div></div>
       <button id="save" class="h-12 px-6 bg-ib-60 hover:bg-ib-hover text-white text-sm font-semibold flex items-center gap-3 transition-colors"><span id="save-t">Confirmar y guardar</span><span class="ms">arrow_forward</span></button></div>
   </div>
 </div></main>
 
-<script src="assets/shell.js"></script>
+<script src="assets/shell.js?v=3"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
+
+  const botonReleer = c => {
+    const b = $('releer'); if (!App.puedeEditar()) return;
+    b.hidden = false;
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await App.api(`/api/cargas/${c.id}/releer`, { method: 'POST' }); location.href = `adjuntar.html?${c.empleado_id ? 'id=' + encodeURIComponent(c.empleado_id) : 'nuevo=1'}&carga=${c.id}`; } catch (err) { b.disabled = false; }
+    };
+  };
+
+  /* Carga sin empleado: primero se dice de quién es (nuevo o existente) */
+  function identificar(carga) {
+    const { propuesta: p, existente, parecidos } = carga.identidad, editar = App.puedeEditar();
+    $('bc-emp').textContent = 'Sin identificar'; $('bc-emp').href = 'empleados.html';
+    $('av').innerHTML = '<span class="ms">person_search</span>'; $('nm').textContent = '¿De quién son estos PDF?'; $('ci').textContent = p.cedula || 'Cédula no leída';
+    $('sub').textContent = `${carga.archivos.length} PDF · ${carga.total_paginas} páginas · Confirma de quién son antes de revisar la clasificación.`;
+    $('save').hidden = true; $('save').classList.remove('flex'); $('prog').parentElement.classList.remove('md:block');
+    const ex = existente && App.emp(existente), par = parecidos.map(App.emp).filter(Boolean);
+    const inp = (n, l, v, o = '') => `<div class="${o.includes('ancho') ? 'sm:col-span-2' : ''}"><label class="block text-xs text-cg-70 mb-1">${l}</label><input name="${n}" value="${esc(v || '')}" class="w-full h-10 px-3 bg-cg-10 border-b-2 ${v || !o.includes('required') ? 'border-cg-30' : 'border-ib-60'} text-sm" ${o.replace('ancho', '')}/></div>`;
+    const tarjeta = (x, txt) => `<div class="flex items-center gap-3 bg-cg-10 p-3"><div class="w-9 h-9 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(x.nombre)}</div><div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${esc(x.nombre)}</div><div class="mono text-xs text-cg-60">${esc(x.ci)} · ${esc(App.num(x))}</div></div>${editar ? `<button data-usar="${esc(x.id)}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold">${txt}</button>` : ''}</div>`;
+    const civiles = ['Soltero(a)', 'Casado(a)', 'Concubino(a)', 'Divorciado(a)', 'Viudo(a)'];
+    $('groups').innerHTML = `
+      ${ex ? `<div class="bg-white p-5 anim border-t-[3px] border-ok"><h2 class="font-semibold flex items-center gap-2 mb-1"><span class="ms text-ok">how_to_reg</span>Ya está registrado</h2><p class="text-sm text-cg-70 mb-3">La cédula ${esc(p.cedula)} es de este empleado. Los documentos irían a su expediente.</p>${tarjeta(ex, 'Adjuntar a su expediente')}</div>`
+        : `<div class="bg-ib-10 text-ib-80 p-4 text-sm flex gap-2 anim"><span class="ms">person_add</span><span><strong>No corresponde a ningún empleado registrado.</strong> Revisa los datos que se leyeron de los PDF, completa los marcados con * y regístralo. Los demás se pueden agregar después.</span></div>`}
+      ${par.length ? `<div class="bg-white p-5 anim border-t-[3px] border-wr"><h2 class="font-semibold flex items-center gap-2 mb-1"><span class="ms text-wr-tx">group</span>Se parece a</h2><p class="text-sm text-cg-70 mb-3">El nombre o el N° de empleado coincide. Verifica que no sea la misma persona.</p><div class="space-y-2">${par.map(x => tarjeta(x, 'Es esta persona')).join('')}</div></div>` : ''}
+      ${editar ? `<details class="bg-white anim" ${ex ? '' : 'open'}><summary class="px-5 py-4 font-semibold cursor-pointer">Registrar empleado nuevo</summary><div class="px-5 pb-5">
+        <form id="idf" class="grid sm:grid-cols-2 gap-4">${inp('nombre', 'Nombre completo *', p.nombre, 'ancho required minlength="3"')}
+        ${inp('cedula', 'Cédula *', p.cedula, 'required minlength="5" placeholder="V-00.000.000" list="idc"')}<datalist id="idc">${p.otras_cedulas.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        ${inp('id', 'N° de empleado (opcional)', p.id, 'maxlength="20" placeholder="IBM-0000"')}${inp('cargo', 'Cargo (opcional)', p.cargo)}${inp('area', 'Área (opcional)', p.area)}${inp('fecha_ingreso', 'Fecha de ingreso (opcional)', p.fecha_ingreso, 'type="date"')}
+        <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-cg-30 text-sm">${civiles.map(c => `<option ${c === p.estado_civil ? 'selected' : ''}>${c}</option>`).join('')}</select></div></form>
+        ${p.otras_cedulas.length ? `<p class="text-xs text-cg-60 mt-3">Otras cédulas en los PDF: <span class="mono">${p.otras_cedulas.map(esc).join(' · ')}</span></p>` : ''}
+        <button id="id-nuevo" class="mt-4 h-11 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm font-semibold flex items-center gap-2"><span class="ms text-[18px]">person_add</span>Registrar y revisar documentos</button></div></details>
+      <details class="bg-white anim"><summary class="px-5 py-4 font-semibold cursor-pointer">Es otro empleado que ya existe</summary><div class="px-5 pb-5"><input id="id-q" class="w-full h-10 px-3 bg-cg-10 text-sm mb-3" placeholder="Buscar por nombre, cédula o N° de empleado…"/><div id="id-l" class="space-y-2 max-h-80 overflow-y-auto"></div></div></details>` : ''}`;
+    let pag = 1;
+    const ver = () => {
+      $('pgl').textContent = `Pág. ${pag} / ${carga.total_paginas}`;
+      $('sheet').innerHTML = `<img src="${App.url(`/api/cargas/${carga.id}/pagina/${pag}.png?ancho=900`)}" alt="Página ${pag}" class="bg-white shadow-2xl max-w-full"/>`;
+      $('strip').innerHTML = carga.paginas.map(x => `<button data-p="${x.n}" class="shrink-0 w-10 h-14 bg-white p-1 ${x.n === pag ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><span class="mono text-[9px]">P${x.n}</span></button>`).join('');
+    };
+    document.querySelectorAll('[data-a]').forEach(b => { b.hidden = true; });
+    const enviar = async body => {
+      try { await App.api(`/api/cargas/${carga.id}/empleado`, { body }); } catch (err) { return; }
+      App.toast(body.nuevo ? 'Empleado registrado' : 'Carga asociada', 'ok', 'Ahora revisa la clasificación de los documentos.');
+      setTimeout(() => location.reload(), 600);
+    };
+    const lista = q => { if ($('id-l')) $('id-l').innerHTML = q ? App.buscarEmp(q).slice(0, 8).map(x => tarjeta(x, 'Elegir')).join('') || '<p class="text-sm text-cg-60">Sin resultados.</p>' : ''; };
+    if ($('id-q')) $('id-q').oninput = ev => lista(ev.target.value);
+    document.addEventListener('click', ev => {
+      const pg = ev.target.closest('[data-p]'); if (pg) { pag = +pg.dataset.p; ver(); return; }
+      const us = ev.target.closest('[data-usar]'); if (us) { us.disabled = true; enviar({ empleado_id: us.dataset.usar }).finally(() => { us.disabled = false; }); }
+    });
+    if ($('id-nuevo')) $('id-nuevo').onclick = async () => {
+      const fm = $('idf'); if (!fm.reportValidity()) return;
+      const nuevo = Object.fromEntries(new FormData(fm)); if (!nuevo.fecha_ingreso) delete nuevo.fecha_ingreso;
+      $('id-nuevo').disabled = true; await enviar({ nuevo }); $('id-nuevo').disabled = false;
+    };
+    $('discard').onclick = async ev => {
+      ev.preventDefault(); const b = $('discard');
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.lastChild.textContent = '¿Seguro? Clic otra vez para descartar'; return; }
+      try { await App.api(`/api/cargas/${carga.id}`, { method: 'DELETE' }); location.href = 'empleados.html'; } catch (err) {}
+    };
+    if (!editar) { $('discard').hidden = true; $('discard').classList.remove('flex'); }
+    ver(); App.animate();
+  }
+
   const cid = App.qs('carga');
   let carga;
   try { carga = await App.api('/api/cargas/' + encodeURIComponent(cid || '0'), { quiet: true }); }
   catch (err) { $('groups').innerHTML = '<div class="bg-white p-10 text-center text-cg-60">No se encontró la carga. <a class="text-ib-60 hover:underline" href="bandeja.html">Ir a la bandeja</a></div>'; return; }
-  const e = App.emp(carga.empleado_id), enc = encodeURIComponent(e.id);
+  if (carga.estado === 'por_revisar') botonReleer(carga);
+  if (!carga.empleado_id && carga.estado === 'por_revisar') return identificar(carga);
+  const e = App.emp(carga.empleado_id);
+  if (!e) { $('groups').innerHTML = '<div class="bg-white p-10 text-center text-cg-60">Esta carga todavía no se puede revisar. <a class="text-ib-60 hover:underline" href="bandeja.html">Ir a la bandeja</a></div>'; $('save').disabled = true; return; }
+  const enc = encodeURIComponent(e.id);
   $('bc-emp').textContent = e.nombre; $('bc-emp').href = 'expediente.html?id=' + enc;
   $('av').textContent = App.initials(e.nombre); $('nm').textContent = e.nombre; $('ci').textContent = e.ci;
   $('sub').textContent = `${carga.archivos.length} PDF · ${carga.total_paginas} páginas · Revisa lo que propuso el sistema y confirma antes de guardar.`;
@@ -101,6 +171,9 @@ App.ready(async D => {
   const summary = () => {
     const act = G.filter(g => !g.discarded), docs = act.filter(g => g.tipo).length, pend = act.filter(g => !g.ok).length;
     const siguenFaltando = faltantes.filter(t => !act.some(g => g.tipo === t.key));
+    // Cédula del cónyuge sin acta: avisar ya, antes de guardar
+    const acta = App.tiposActivos().find(t => t.regla === 'casado');
+    if (acta && act.some(g => g.tipo === 'cedula_conyuge') && !act.some(g => g.tipo === acta.key) && !['ok', 'rev'].includes(App.cell(e, acta.key)) && !siguenFaltando.includes(acta)) siguenFaltando.push(acta);
     $('chips').innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-ok-bg text-ok-tx text-xs font-semibold"><span class="ms text-[16px]">inventory_2</span>${docs} documentos detectados</span>
       ${pend ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-wr-bg text-wr-tx text-xs font-semibold"><span class="ms text-[16px]">pending_actions</span>${pend} por confirmar</span>` : '<span class="pop inline-flex items-center gap-1.5 px-2.5 py-1 bg-ok-bg text-ok-tx text-xs font-semibold"><span class="ms text-[16px]">task_alt</span>Todo confirmado</span>'}
       ${siguenFaltando.map(t => `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-er-bg text-er-tx text-xs font-semibold"><span class="ms text-[16px]">warning</span>Falta: ${esc(t.corto)}</span>`).join('')}`;
@@ -123,6 +196,7 @@ App.ready(async D => {
       const g = G.find(x => x.id === ok.dataset.ok);
       const vacio = g.fields.find(f => !f[1].trim());
       if (esHijo(g.tipo) && !App.fromDMY((g.fields.find(f => /nacimiento/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha de nacimiento (dd/mm/aaaa)', 'wr'); return; }
+      if (g.tipo === 'acciones' && !App.fromDMY((g.fields.find(f => /fecha/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha (dd/mm/aaaa)', 'wr', 'Con ella se sabe a qué año de acciones pertenece.'); return; }
       g.ok = true; App.toast(esHijo(g.tipo) ? 'Hijo confirmado' : 'Documento confirmado', 'ok', vacio ? `Ojo: «${vacio[0]}» quedó vacío.` : g.label); render(); return;
     }
     const un = ev.target.closest('[data-undo]'); if (un) { G.find(x => x.id === un.dataset.undo).ok = false; render(); return; }
@@ -167,7 +241,7 @@ App.ready(async D => {
     $('save').disabled = true; $('save-t').textContent = 'Guardando…';
     try {
       const r = await App.api(`/api/cargas/${carga.id}/confirmar`, { body: { grupos: G.map(g => ({ tipo: g.tipo, pages: g.pages, fields: g.fields, conf: g.conf, nota: g.nota || '', familiar_id: g.familiar_id || null, confirmado: g.ok && !g.discarded, descartar: g.discarded })) } });
-      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.complementos ? ` · ${r.complementos} a complemento` : ''}${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
+      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.acciones ? ` · ${r.acciones} a acciones` : ''}${r.complementos ? ` · ${r.complementos} a complemento` : ''}${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
       setTimeout(() => location.href = `expediente.html?id=${enc}&saved=1`, 600);
     } catch (err) { $('save').disabled = false; summary(); }
   };

@@ -13,3 +13,8 @@ backend/tools/crear_bd.sql
 
 # Registro del servidor
 backend/logs/
+
+# OCR: solo se versiona el español
+backend/tessdata/*
+!backend/tessdata/spa.traineddata
+!backend/tessdata/LEEME.md

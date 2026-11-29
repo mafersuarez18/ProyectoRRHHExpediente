@@ -1,6 +1,7 @@
 """Lectura de PDF: texto por página (con OCR local opcional), miniaturas y separación."""
 import io
 import logging
+import os
 import shutil
 import threading
 from functools import lru_cache
@@ -9,12 +10,17 @@ from pathlib import Path
 import pypdfium2 as pdfium
 from pypdf import PdfReader, PdfWriter
 
-from ..config import OCR_LANG, TESSERACT_CMD
+from ..config import BASE_DIR, OCR_LANG, TESSERACT_CMD
 
 log = logging.getLogger("rrhh.pdf")
 # pdfium no es seguro con varios hilos a la vez: todo acceso pasa por este candado
 _PDFIUM = threading.RLock()
 MIN_CHARS_TEXTO = 25  # menos que esto = página escaneada sin capa de texto
+
+
+# Idiomas del OCR dentro del proyecto (el instalador de Tesseract para Windows no siempre trae español)
+if (BASE_DIR / "tessdata" / f"{OCR_LANG}.traineddata").exists():
+    os.environ.setdefault("TESSDATA_PREFIX", str(BASE_DIR / "tessdata"))
 
 
 @lru_cache(maxsize=1)
@@ -69,6 +75,24 @@ def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
     return salida
 
 
+def leer_carnet(ruta: Path, indice: int) -> dict:
+    """Lectura reforzada de una cédula escaneada. {} si no hay OCR o falla (nunca detiene la carga)."""
+    if not ocr_disponible():
+        return {}
+    from .cedula_ocr import leer
+    try:
+        with _PDFIUM:
+            doc = pdfium.PdfDocument(str(ruta))
+            try:
+                imagen = doc[indice].render(scale=400 / 72).to_pil()
+            finally:
+                doc.close()
+        return leer(imagen)
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo reforzar la lectura de la cédula")
+        return {}
+
+
 def render_png(ruta: Path, indice: int, ancho: int = 900) -> bytes:
     with _PDFIUM:
         pdf = pdfium.PdfDocument(str(ruta))
@@ -93,3 +117,11 @@ def extraer_paginas(origen: list[tuple[Path, int]], destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     with open(destino, "wb") as f:
         escritor.write(f)
+
+
+def una_pagina(ruta: Path, indice: int) -> bytes:
+    escritor = PdfWriter()
+    escritor.add_page(PdfReader(str(ruta)).pages[indice])
+    buf = io.BytesIO()
+    escritor.write(buf)
+    return buf.getvalue()

@@ -16,12 +16,12 @@ from .security import hash_password
 
 TIPOS = [
     # key, nombre, corto, icon, regla, paginas, palabras clave, datos a extraer, grupo
-    ("contrato", "Contrato de trabajo", "Contrato", "description", "obligatorio", "2–4",
-     ["Contrato de trabajo", "tiempo indeterminado", "tiempo determinado", "el trabajador"], ["Tipo de contrato", "Fecha de inicio"], ""),
+    ("contrato", "Contrato de trabajo", "Contrato", "description", "obligatorio", "2–12",
+     ["Contrato de trabajo", "tiempo indeterminado", "tiempo determinado", "el trabajador"], ["Tipo de contrato", "Cargo", "Fecha de inicio"], ""),
     ("cedula", "Cédula de identidad", "Cédula", "badge", "obligatorio", "1",
      ["Cédula de identidad", "República Bolivariana de Venezuela", "SAIME"], ["Cédula", "Nombre"], ""),
     ("ivss", "Seguro Social (IVSS)", "Seguro Social", "verified_user", "obligatorio", "2",
-     ["Instituto Venezolano de los Seguros Sociales", "IVSS", "14-02"], ["Cédula", "Fecha de ingreso"], ""),
+     ["Instituto Venezolano de los Seguros Sociales", "IVSS", "14-02", "Registro de asegurado", "Seguros Sociales"], ["Cédula", "Fecha de ingreso"], ""),
     ("riesgo", "Notificación de Riesgo Laboral", "Riesgo laboral", "health_and_safety", "obligatorio", "1–2",
      ["Notificación de riesgos", "LOPCYMAT", "INPSASEL"], ["Fecha"], ""),
     ("rutagrama", "Rutagrama", "Rutagrama", "route", "obligatorio", "1",
@@ -31,8 +31,11 @@ TIPOS = [
     # Opcional: solo cuenta si el empleado está inscrito en el plan (cambiar a "obligatorio" en Configuración si aplica a todos)
     ("acciones", "Acciones de IBM", "Acciones IBM", "trending_up", "opcional", "1–3",
      ["Employees Stock Purchase Plan"], ["Fecha"], ""),
-    ("matrimonio", "Acta de matrimonio", "Acta matrimonio", "favorite", "casado", "1–2",
-     ["Acta de matrimonio", "Registro Civil", "contrayentes"], ["Nombre del cónyuge", "Cédula del cónyuge", "Fecha"], "Paquete Seguro de Vida"),
+    ("matrimonio", "Acta de matrimonio o concubinato", "Acta matrimonio", "favorite", "casado", "1–2",
+     ["Acta de matrimonio", "Registro Civil", "contrayentes", "Acta de concubinato", "unión estable de hecho"], ["Nombre del cónyuge", "Cédula del cónyuge", "Fecha"], "Paquete Seguro de Vida"),
+    # Sin palabras clave: se reconoce porque es una cédula que no es la del empleado (ver services/cargas.py)
+    ("cedula_conyuge", "Cédula del cónyuge o concubino(a)", "Cédula cónyuge", "badge", "opcional", "1",
+     [], ["Nombre del cónyuge", "Cédula del cónyuge"], "Paquete Seguro de Vida"),
     ("hijos", "Partida de nacimiento / CI de hijo", "Partidas hijos", "family_restroom", "por_hijo", "1",
      ["Acta de nacimiento", "presentado", "nació"], ["Nombre del hijo", "Fecha de nacimiento"], "Paquete Seguro de Vida"),
 ]

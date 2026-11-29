@@ -5,8 +5,8 @@
 <title>Empleados · Expedientes RRHH</title><link rel="icon" href="assets/icono.png"/>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js"></script>
-<link rel="stylesheet" href="assets/app.css"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
+<link rel="stylesheet" href="assets/app.css?v=3"/>
 </head>
 <body data-page="empleados">
 <main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
@@ -19,6 +19,7 @@
     <div class="flex gap-2 flex-wrap">
       <button id="btn-imp" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">upload</span>Importar desde Excel</button>
       <button id="btn-exp" class="h-10 px-4 bg-cg-10 hover:bg-cg-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">download</span>Exportar a Excel</button>
+      <a id="btn-pdf" href="adjuntar.html?nuevo=1" class="h-10 px-4 bg-ib-10 text-ib-70 hover:bg-ib-20 text-sm flex items-center gap-2 transition-colors"><span class="ms text-[18px]">document_scanner</span>Registrar desde PDF</a>
       <button id="btn-new" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-3 transition-colors"><span class="ms text-[18px]">person_add</span>Registrar empleado</button>
     </div>
   </section>
@@ -32,7 +33,7 @@
       <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Expediente</label>
         <select id="f-comp" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="completo">Completo (100%)</option><option value="faltan">Con documentos faltantes</option><option value="rev">Con pendientes de revisión</option></select></div>
       <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Estado civil</label>
-        <select id="f-civil" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="casad">Casado(a)</option><option value="solter">Soltero(a)</option><option value="divorciad">Divorciado(a)</option></select></div>
+        <select id="f-civil" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="casad">Casado(a)</option><option value="concub">Concubino(a)</option><option value="solter">Soltero(a)</option><option value="divorciad">Divorciado(a)</option></select></div>
       <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Hijos</label>
         <select id="f-hijos" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="con">Con hijos</option><option value="sin">Sin hijos</option><option value="menor">Con hijos menores de 21</option><option value="mayor">Con hijos de 21 o más</option><option value="pronto">Hijo cumple 21 en ≤ 90 días</option></select></div>
     </div>
@@ -54,7 +55,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js"></script>
+<script src="assets/shell.js?v=3"></script>
 <script>
 App.ready(async D => {
   const tb = document.getElementById('tb');
@@ -72,7 +73,7 @@ App.ready(async D => {
     return `<tr class="hover:bg-cg-10 transition-colors cursor-pointer group anim" data-id="${esc(e.id)}">
       <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-9 h-9 ${e.estado === 'Activo' ? 'bg-ib-10 text-ib-70' : 'bg-cg-20 text-cg-60'} flex items-center justify-center text-xs font-bold shrink-0">${App.initials(e.nombre)}</div><div class="min-w-0"><div class="font-medium truncate group-hover:text-ib-60 transition-colors">${esc(e.nombre)}</div><div class="text-xs text-cg-60 truncate">${esc(e.cargo)}${e.area ? ' · ' + esc(e.area) : ''}</div></div></div></td>
       <td class="px-4 py-3"><span class="mono text-xs bg-cg-10 px-2 py-0.5">${esc(e.ci)}</span></td>
-      <td class="px-4 py-3"><span class="mono text-xs text-ib-70 bg-ib-10 px-2 py-0.5 font-semibold">${esc(e.id)}</span></td>
+      <td class="px-4 py-3"><span class="mono text-xs ${App.sinNum(e) ? 'text-cg-60 bg-cg-10' : 'text-ib-70 bg-ib-10'} px-2 py-0.5 font-semibold whitespace-nowrap">${esc(App.num(e))}</span></td>
       <td class="px-4 py-3"><div class="mono text-xs">${App.fmt(e.ingreso)}</div><div class="text-[11px] text-cg-60">${App.antig(e.ingreso)}</div></td>
       <td class="px-4 py-3"><div class="flex items-center justify-between text-xs mb-1"><span class="font-semibold" style="color:${c === '#f1c21b' ? '#8a6100' : c}">${s.pct}%</span><span class="mono text-cg-60">${s.ok}/${s.total} documentos</span></div><div class="h-1.5 bg-cg-10"><div class="bar h-full" style="background:${c}" data-w="${s.pct}"></div></div><div class="text-[11px] mt-1 truncate">${note}</div></td>
       <td class="px-4 py-3"><div class="flex items-center gap-1.5"><span class="ms text-[16px] text-cg-50">family_restroom</span>${e.hijos.length}</div>${kidTag}</td>
@@ -108,14 +109,14 @@ App.ready(async D => {
 
   $('btn-exp').onclick = () => App.download('/api/empleados/exportar.xlsx', 'empleados.xlsx');
 
-  if (!App.puedeEditar()) { $('btn-imp').hidden = true; $('btn-new').hidden = true; }
+  if (!App.puedeEditar()) { $('btn-imp').hidden = true; $('btn-new').hidden = true; $('btn-pdf').hidden = true; $('btn-pdf').classList.remove('flex'); }
 
   $('btn-imp').onclick = () => {
     const ov = App.drawer('Importar maestro de empleados', `
       <p class="text-sm text-cg-70 mb-4">Carga el listado de empleados desde un Excel. Así no hay que registrarlos a mano y los documentos se asocian a empleados que ya existen.</p>
       <label id="imp-drop" class="block border-2 border-dashed border-ib-60 p-8 text-center cursor-pointer hover:bg-ib-10 transition-colors"><span class="ms text-ib-60 text-[36px]">table_view</span><div class="font-medium mt-2" id="imp-name">Haz clic o arrastra aquí el archivo .xlsx</div><div class="text-xs text-cg-60 mt-1">Columnas: N° empleado, Nombre, Cédula, Cargo, Área, Fecha de ingreso, Estado civil, Estado</div><input id="imp-file" type="file" class="hidden" accept=".xlsx"/></label>
       <button id="imp-tpl" class="mt-3 text-sm text-ib-60 hover:underline flex items-center gap-1"><span class="ms text-[16px]">download</span>Descargar plantilla</button>
-      <div class="mt-4 bg-cg-10 p-3 text-xs text-cg-70 flex gap-2"><span class="ms text-[18px] text-ib-60">info</span>Si un empleado ya existe (mismo N° de empleado), solo se actualizan sus datos.</div>
+      <div class="mt-4 bg-cg-10 p-3 text-xs text-cg-70 flex gap-2"><span class="ms text-[18px] text-ib-60">info</span>Si un empleado ya existe (mismo N° de empleado, o misma cédula si la fila no trae número), solo se actualizan sus datos.</div>
       <div id="imp-res" class="mt-4"></div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cerrar</button><button id="imp-ok" class="h-10 px-5 bg-ib-60 text-white text-sm disabled:opacity-40" disabled>Importar</button>`);
     const inp = ov.querySelector('#imp-file'), okb = ov.querySelector('#imp-ok'), drop = ov.querySelector('#imp-drop');
@@ -141,9 +142,9 @@ App.ready(async D => {
   $('btn-new').onclick = () => {
     const f = (n, l, ph, t = 'text', req = false) => `<div><label class="block text-xs text-cg-70 mb-1">${l}${req ? ' *' : ''}</label><input name="${n}" type="${t}" ${req ? 'required' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="${ph}"/></div>`;
     const ov = App.drawer('Registrar empleado', `<form id="nf" class="grid grid-cols-2 gap-4">
-      <div class="col-span-2">${f('nombre', 'Nombre completo', 'Ej. Ana María López Pérez', 'text', true)}</div>${f('cedula', 'Cédula', 'V-00.000.000', 'text', true)}${f('id', 'N° de empleado', 'IBM-0000', 'text', true)}
-      ${f('cargo', 'Cargo', 'Ej. Consultor')}${f('area', 'Área', 'Ej. IBM Consulting')}${f('fecha_ingreso', 'Fecha de ingreso', '', 'date')}
-      <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"><option>Soltero(a)</option><option>Casado(a)</option><option>Divorciado(a)</option><option>Viudo(a)</option></select></div></form>
+      <div class="col-span-2">${f('nombre', 'Nombre completo', 'Ej. Ana María López Pérez', 'text', true)}</div>${f('cedula', 'Cédula', 'V-00.000.000', 'text', true)}${f('id', 'N° de empleado (opcional)', 'IBM-0000')}
+      ${f('cargo', 'Cargo (opcional)', 'Ej. Consultor')}${f('area', 'Área (opcional)', 'Ej. IBM Consulting')}${f('fecha_ingreso', 'Fecha de ingreso (opcional)', '', 'date')}
+      <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"><option>Soltero(a)</option><option>Casado(a)</option><option>Concubino(a)</option><option>Divorciado(a)</option><option>Viudo(a)</option></select></div></form>
       <div class="mt-5 bg-ib-10 p-3 text-xs text-ib-80 flex gap-2"><span class="ms text-[18px]">info</span>Los hijos y el cónyuge se registran automáticamente al cargar sus partidas y el acta de matrimonio (o a mano desde la pestaña Familia).</div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="new-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar y adjuntar documentos</button>`);
     ov.querySelector('#new-ok').onclick = async () => {

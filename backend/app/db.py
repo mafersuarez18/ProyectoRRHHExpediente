@@ -1,5 +1,5 @@
 """Conexión a la base de datos. Pasar de SQLite a PostgreSQL = cambiar DATABASE_URL en .env."""
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import DATABASE_URL
@@ -37,3 +37,35 @@ def get_db():
 def crear_tablas():
     from . import models  # noqa: F401  (registra los modelos)
     Base.metadata.create_all(engine)
+    _permitir_carga_sin_empleado()
+
+
+def _permitir_carga_sin_empleado():
+    """Bases creadas antes de "registrar empleado desde PDF": cargas.empleado_id era obligatorio."""
+    col = next(c for c in inspect(engine).get_columns("cargas") if c["name"] == "empleado_id")
+    if col["nullable"]:
+        return
+    if not ES_SQLITE:
+        with engine.begin() as con:
+            con.execute(text("ALTER TABLE cargas ALTER COLUMN empleado_id DROP NOT NULL"))
+        return
+    # SQLite no permite cambiar la columna: se copia la tabla
+    tabla = Base.metadata.tables["cargas"]
+    cols = ", ".join(c.name for c in tabla.columns)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as con:
+        con.execute(text("PRAGMA foreign_keys=OFF"))
+        con.execute(text("PRAGMA legacy_alter_table=ON"))  # las demás tablas siguen apuntando a "cargas"
+        con.execute(text("BEGIN"))
+        try:
+            con.execute(text("DROP INDEX IF EXISTS ix_cargas_empleado_id"))
+            con.execute(text("ALTER TABLE cargas RENAME TO cargas_vieja"))
+            tabla.create(con)
+            con.execute(text(f"INSERT INTO cargas ({cols}) SELECT {cols} FROM cargas_vieja"))
+            con.execute(text("DROP TABLE cargas_vieja"))
+            con.execute(text("COMMIT"))
+        except Exception:
+            con.execute(text("ROLLBACK"))
+            raise
+        finally:
+            con.execute(text("PRAGMA legacy_alter_table=OFF"))
+            con.execute(text("PRAGMA foreign_keys=ON"))

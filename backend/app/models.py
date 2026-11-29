@@ -72,10 +72,13 @@ class Familiar(Base):
 
 
 class Carga(Base):
-    """Una carga = los 1–2 PDF escaneados del expediente de un empleado."""
+    """Una carga = los 1–2 PDF escaneados del expediente de un empleado.
+
+    empleado_id vacío = se subió sin elegir empleado: falta identificarlo (o registrarlo como nuevo).
+    """
     __tablename__ = "cargas"
     id: Mapped[int] = mapped_column(primary_key=True)
-    empleado_id: Mapped[str] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), index=True)
+    empleado_id: Mapped[str | None] = mapped_column(ForeignKey("empleados.id", ondelete="CASCADE"), nullable=True, index=True)
     estado: Mapped[str] = mapped_column(String(20), default="procesando")  # procesando | por_revisar | confirmada | error
     archivos: Mapped[list] = mapped_column(JSON, default=list)  # [{nombre, ruta, paginas, bytes}]
     paginas: Mapped[list] = mapped_column(JSON, default=list)  # [{n, archivo, indice, chars, ocr, tipo, conf}]
@@ -148,6 +151,53 @@ class Bono(Base):
     sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     coincidencia: Mapped[int] = mapped_column(Integer, default=0)
     lote: Mapped[LoteBono | None] = relationship()
+
+
+class AnioAccion(Base):
+    """Igual que AnioBono, para el beneficio de acciones."""
+    __tablename__ = "anios_accion"
+    anio: Mapped[int] = mapped_column(Integer, primary_key=True)
+    origen: Mapped[str] = mapped_column(String(40), default="Digital")
+    nota: Mapped[str] = mapped_column(Text, default="")
+
+
+class LoteAccion(Base):
+    """Un PDF del beneficio de acciones de un año (puede contener a muchos empleados)."""
+    __tablename__ = "lotes_accion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    anio: Mapped[int] = mapped_column(Integer, index=True)
+    tipo_bono: Mapped[str] = mapped_column(String(60))  # mismo nombre que en LoteBono: comparten servicio y pantalla
+    nombre_archivo: Mapped[str] = mapped_column(String(200))
+    archivo: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    paginas: Mapped[int] = mapped_column(Integer, default=0)
+    procesadas: Mapped[int] = mapped_column(Integer, default=0)
+    estado: Mapped[str] = mapped_column(String(20), default="procesando")
+    error: Mapped[str] = mapped_column(Text, default="")
+    creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class Accion(Base):
+    """Un registro del beneficio de acciones, asignado o no a un empleado."""
+    __tablename__ = "acciones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes_accion.id", ondelete="CASCADE"), nullable=True)
+    anio: Mapped[int] = mapped_column(Integer, index=True)
+    tipo: Mapped[str] = mapped_column(String(60))
+    fecha: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pagina: Mapped[int] = mapped_column(Integer, default=0)
+    empleado_id: Mapped[str | None] = mapped_column(ForeignKey("empleados.id", ondelete="SET NULL"), nullable=True, index=True)
+    nombre_leido: Mapped[str] = mapped_column(String(160), default="")
+    cedula_leida: Mapped[str] = mapped_column(String(30), default="")
+    sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    coincidencia: Mapped[int] = mapped_column(Integer, default=0)
+    lote: Mapped[LoteAccion | None] = relationship()
+
+
+class Ajuste(Base):
+    """Valores internos del sistema (p. ej. qué versión del catálogo ya se aplicó)."""
+    __tablename__ = "ajustes"
+    clave: Mapped[str] = mapped_column(String(40), primary_key=True)
+    valor: Mapped[str] = mapped_column(String(200), default="")
 
 
 class Complemento(Base):

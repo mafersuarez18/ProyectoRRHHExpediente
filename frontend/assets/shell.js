@@ -66,6 +66,9 @@
   App.days21 = iso => Math.round((App.d21(iso) - App.today()) / 864e5);
   App.antig = iso => { if (!iso) return '—'; const b = App.parse(iso), t = App.today(); let m = (t.getFullYear() - b.getFullYear()) * 12 + t.getMonth() - b.getMonth(); if (t.getDate() < b.getDate()) m--; return `${Math.floor(m / 12)}a ${m % 12}m`; };
   App.initials = n => { const p = n.split(' ').filter(Boolean); return (p[0][0] + (p.length >= 4 ? p[2][0] : p[p.length - 1][0])).toUpperCase(); };
+  App.sinNum = e => /^SN-/.test(e.id);
+  /** N° de empleado para mostrar (los provisionales se ven como "Sin N°") */
+  App.num = e => App.sinNum(e) ? 'Sin N°' : e.id;
   App.emp = id => D.empleados.find(e => e.id === id);
   /** Texto en minúsculas y sin acentos, para comparar ("María" = "maria") */
   App.norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -76,7 +79,7 @@
   };
   App.buscarEmp = (q, lista = D.empleados) => lista.filter(e => !q || App.coincide(`${e.nombre} ${e.ci} ${e.id} ${e.cargo} ${e.area}`, q));
   App.tipo = k => D.tiposDocumento.find(t => t.key === k);
-  App.casado = e => /^casad/i.test(e.civil) || !!e.conyuge;
+  App.casado = e => /^(casad|concub)/i.test(e.civil) || !!e.conyuge;
   App.saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
   App.hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
@@ -121,6 +124,7 @@
     rutagrama: ['Seguridad y Salud Laboral', 'RUTAGRAMA'],
     vida: ['Póliza colectiva', 'SEGURO DE VIDA · BENEFICIARIOS'],
     matrimonio: ['Registro Civil', 'ACTA DE MATRIMONIO'],
+    cedula_conyuge: ['República Bolivariana de Venezuela', 'CÉDULA DE IDENTIDAD'],
     hijos: ['Registro Civil', 'ACTA DE NACIMIENTO'],
     null: ['', '']
   };
@@ -218,6 +222,7 @@
       ['inicio', 'Inicio', 'dashboard', 'inicio.html'],
       ['empleados', 'Empleados', 'group', 'empleados.html'],
       ['bonos', 'Bonos', 'payments', 'bonos.html'],
+      ['acciones', 'Acciones', 'trending_up', 'acciones.html'],
       ['indicadores', 'Indicadores de seguro', 'health_and_safety', 'indicadores.html'],
       ['faltantes', 'Documentos faltantes', 'assignment_late', 'faltantes.html'],
       ['bandeja', 'Bandeja de revisión', 'fact_check', 'bandeja.html'],
@@ -235,7 +240,7 @@
       </div></header>`;
     const aside = `<aside class="fixed left-0 top-12 bottom-0 w-60 bg-white border-r border-cg-20 z-40 hidden lg:flex flex-col justify-between">
       <nav class="py-3 flex flex-col">${NAV.map(n => `<a href="${n[3]}" class="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${n[0] === active ? 'bg-ib-60 text-white font-semibold' : 'text-cg-70 hover:bg-cg-10 hover:text-cg-100'}"><span class="ms text-[19px]">${n[2]}</span><span class="flex-1">${n[1]}</span>${n[0] === 'bandeja' ? `<span data-badge class="${n[0] === active ? 'bg-white text-ib-60' : 'bg-er text-white'} text-[11px] font-bold px-1.5"></span>` : ''}</a>`).join('')}</nav>
-      <div class="p-4 border-t border-cg-20 text-[11px] text-cg-60 space-y-1"><div class="flex items-center gap-1.5 text-ok-tx font-medium"><span class="ms text-[15px]">dns</span>Servidor interno · Sin nube</div><div class="mono">v0.2 · local</div></div></aside>`;
+      <div class="p-4 border-t border-cg-20 text-[11px] text-cg-60 space-y-1"><div class="flex items-center gap-1.5 text-ok-tx font-medium"><span class="ms text-[15px]">dns</span>Servidor interno · Sin nube</div><div class="mono">v0.3 · local</div></div></aside>`;
     document.body.insertAdjacentHTML('afterbegin', header + aside);
     const main = document.getElementById('main');
     if (main) main.classList.add('lg:ml-60', 'pt-12', 'min-h-screen');
@@ -252,31 +257,46 @@
   App.ROLES = { admin: 'Administrador', rrhh: 'Recursos Humanos', consulta: 'Solo consulta' };
   App.puedeEditar = () => D && D.usuario.rol !== 'consulta';
 
-  /* Registrar un bono individual. empId = null permite elegir el empleado. onDone se llama al guardar. */
-  App.bonoIndividual = (empId, onDone) => {
-    const y = new Date().getFullYear(), esc = App.esc;
-    const ov = App.drawer('Registrar bono individual', `<form id="bi" class="space-y-4">
+  /* Registrar un bono (o un documento de acciones) individual. empId = null permite elegir el empleado. onDone se llama al guardar. */
+  App.bonoIndividual = (empId, onDone, clase = 'bono') => {
+    const y = new Date().getFullYear(), esc = App.esc, acc = clase === 'accion', tipos = acc ? D.tiposAccion : D.tiposBono;
+    const ov = App.drawer(acc ? 'Registrar documento de acciones' : 'Registrar bono individual', `<form id="bi" class="space-y-4">
       ${empId ? `<div class="bg-cg-10 p-3 text-sm"><span class="text-cg-60 text-xs block">Empleado</span>${esc(App.emp(empId).nombre)}</div>`
         : `<div><label class="block text-xs text-cg-70 mb-1">Empleado *</label><input id="bi-q" list="bi-l" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Escriba nombre o cédula…"/><datalist id="bi-l">${D.empleados.map(e => `<option value="${esc(e.nombre)} · ${esc(e.ci)}">`).join('')}</datalist></div>`}
       <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">Año *</label><input name="anio" type="number" min="2000" max="${y + 1}" value="${y}" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono"/></div>
-        <div><label class="block text-xs text-cg-70 mb-1">Fecha de pago</label><input name="fecha" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/></div></div>
-      <div><label class="block text-xs text-cg-70 mb-1">Tipo de bono *</label><input name="tipo_bono" list="bi-t" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(D.tiposBono[0])}"/><datalist id="bi-t">${D.tiposBono.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+        <div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Fecha' : 'Fecha de pago'}</label><input name="fecha" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/></div></div>
+      <div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Tipo de documento' : 'Tipo de bono'} *</label><input name="tipo_bono" list="bi-t" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(tipos[0])}"/><datalist id="bi-t">${tipos.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
       <div><label class="block text-xs text-cg-70 mb-1">Soporte en PDF (opcional)</label><input name="archivo" type="file" accept="application/pdf" class="w-full text-sm file:mr-3 file:h-9 file:px-3 file:border-0 file:bg-cg-20 file:text-sm"/><p class="text-[11px] text-cg-60 mt-1">Si el recibo solo está en físico, puede registrarse sin PDF y adjuntarlo luego.</p></div></form>`,
-      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="bi-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar bono</button>`);
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="bi-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">${acc ? 'Guardar' : 'Guardar bono'}</button>`);
     ov.querySelector('#bi-ok').onclick = async () => {
       const fm = ov.querySelector('#bi'); if (!fm.reportValidity()) return;
       let id = empId;
       if (!id) { const v = ov.querySelector('#bi-q').value; const e = D.empleados.find(x => `${x.nombre} · ${x.ci}` === v || x.ci === v.trim() || x.id === v.trim()); if (!e) { App.toast('Elija un empleado de la lista', 'wr'); return; } id = e.id; }
       const fd = new FormData(fm); fd.append('empleado_id', id);
       if (!fm.archivo.files.length) fd.delete('archivo');
-      try { await App.api('/api/bonos/individual', { form: fd }); App.closeDrawer(); App.toast('Bono registrado', 'ok', App.emp(id).nombre); if (onDone) onDone(); } catch (e) {}
+      try { await App.api(`/api/${acc ? 'acciones' : 'bonos'}/individual`, { form: fd }); App.closeDrawer(); App.toast(acc ? 'Documento de acciones registrado' : 'Bono registrado', 'ok', App.emp(id).nombre); if (onDone) onDone(); } catch (e) {}
     };
+  };
+
+  App.btnDetectar = `<a href="adjuntar.html?nuevo=1" class="flex items-center gap-3 p-3 mb-3 bg-ib-10 text-ib-80 hover:bg-ib-20"><span class="ms">person_add</span><span class="flex-1 text-sm"><strong class="block">Empleado nuevo o sin identificar</strong><span class="text-xs">Subir los PDF y registrar al empleado con los datos leídos</span></span><span class="ms">chevron_right</span></a>`;
+
+  /* ---------- Alertas de soportes por solicitar ---------- */
+  /** Copia el mensaje para el empleado y deja constancia en su historial. Devuelve true si se registró. */
+  App.solicitar = async (e, alerta) => {
+    const doc = (App.tipo(alerta.tipo) || {}).nombre || 'Acta de matrimonio o concubinato';
+    const txt = `Estimado(a) ${e.nombre}:\n\nEn su expediente está la cédula de su cónyuge o concubino(a)${e.conyuge ? ` (${e.conyuge.nombre})` : ''}, pero falta el soporte de la unión.\nPor favor, envíe a Recursos Humanos copia de: ${doc}.\n\nGracias.`;
+    let copiado = true;
+    try { await navigator.clipboard.writeText(txt); } catch (err) { copiado = false; }
+    if (!copiado) { App.drawer('Solicitud para el empleado', `<p class="text-sm text-cg-70 mb-3">Copie este texto y envíelo al empleado:</p><textarea rows="9" class="w-full p-3 bg-cg-10 text-sm">${App.esc(txt)}</textarea>`); }
+    try { await App.api(`/api/empleados/${encodeURIComponent(e.id)}/solicitudes`, { body: { documento: doc } }); } catch (err) { return false; }
+    App.toast(copiado ? 'Solicitud copiada' : 'Solicitud registrada', 'ok', copiado ? 'Pégala en un correo o mensaje. Quedó anotada en el historial.' : 'Quedó anotada en el historial.');
+    return true;
   };
 
   /* Selector de empleado para "Adjuntar documentos" */
   App.pickEmployee = () => {
-    const list = q => App.buscarEmp(q).map(e => `<a href="adjuntar.html?id=${encodeURIComponent(e.id)}" class="flex items-center gap-3 p-3 hover:bg-cg-10 border-b border-cg-20"><div class="w-9 h-9 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(e.nombre)}</div><div class="flex-1"><div class="text-sm font-medium">${App.esc(e.nombre)}</div><div class="mono text-xs text-cg-60">${App.esc(e.ci)} · ${App.esc(e.id)}</div></div><span class="ms text-cg-50">chevron_right</span></a>`).join('');
-    const ov = App.drawer('Adjuntar documentos · Elegir empleado', `<p class="text-sm text-cg-70 mb-3">Los documentos se cargan siempre desde el expediente de un empleado.</p><input id="pk" class="w-full h-10 px-3 bg-cg-10 text-sm mb-3" placeholder="Buscar por nombre, cédula o N° de empleado…"/><div id="pkl">${list('')}</div>`);
+    const list = q => App.buscarEmp(q).map(e => `<a href="adjuntar.html?id=${encodeURIComponent(e.id)}" class="flex items-center gap-3 p-3 hover:bg-cg-10 border-b border-cg-20"><div class="w-9 h-9 bg-ib-10 text-ib-70 flex items-center justify-center text-xs font-bold">${App.initials(e.nombre)}</div><div class="flex-1"><div class="text-sm font-medium">${App.esc(e.nombre)}</div><div class="mono text-xs text-cg-60">${App.esc(e.ci)} · ${App.esc(App.num(e))}</div></div><span class="ms text-cg-50">chevron_right</span></a>`).join('');
+    const ov = App.drawer('Adjuntar documentos · Elegir empleado', `<p class="text-sm text-cg-70 mb-3">Elija el empleado, o suba los PDF directamente y el sistema propone de quién son.</p>${App.btnDetectar}<input id="pk" class="w-full h-10 px-3 bg-cg-10 text-sm mb-3" placeholder="Buscar por nombre, cédula o N° de empleado…"/><div id="pkl">${list('')}</div>`);
     const i = ov.querySelector('#pk'); i.focus(); i.addEventListener('input', () => ov.querySelector('#pkl').innerHTML = list(i.value));
   };
 

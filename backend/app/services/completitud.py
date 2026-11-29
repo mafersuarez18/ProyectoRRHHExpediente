@@ -10,9 +10,32 @@ from ..models import Documento, Empleado, TipoDocumento
 ORDEN_ESTADO = {"ok": 2, "rev": 1, "falta": 0}
 
 
+CEDULA_CONYUGE = "cedula_conyuge"
+ACCIONES = "acciones"  # se reconoce en las cargas, pero se guarda por año (tabla acciones), no en el checklist
+
+
+def tiene_cedula_conyuge(e: Empleado) -> bool:
+    """Hay cédula del cónyuge: el número está registrado o el documento está validado."""
+    return (any(f.parentesco == "conyuge" and (f.cedula or "").strip() for f in e.familiares)
+            or any(d.tipo_key == CEDULA_CONYUGE and d.estado == "ok" for d in e.documentos))
+
+
 def es_casado(e: Empleado) -> bool:
-    """Exige el acta de matrimonio si el estado civil es casado(a) O si tiene un cónyuge registrado."""
-    return (e.estado_civil or "").lower().startswith("casad") or any(f.parentesco == "conyuge" for f in e.familiares)
+    """Exige el acta de matrimonio o concubinato si el estado civil es casado(a)/concubino(a),
+    si tiene un cónyuge registrado o si está su cédula."""
+    return ((e.estado_civil or "").lower().startswith(("casad", "concub"))
+            or any(f.parentesco == "conyuge" for f in e.familiares) or tiene_cedula_conyuge(e))
+
+
+def alertas(e: Empleado, cells: dict, tipos: list[TipoDocumento]) -> list[dict]:
+    """Soportes que hay que solicitar al empleado."""
+    acta = next((t for t in tipos if t.regla == "casado" and cells.get(t.key) == "falta"), None)
+    if not acta or not tiene_cedula_conyuge(e):
+        return []
+    cony = next((f for f in e.familiares if f.parentesco == "conyuge"), None)
+    quien = f" ({cony.nombre}{', ' + cony.cedula if cony.cedula else ''})" if cony else ""
+    return [{"clave": "acta_conyuge", "tipo": acta.key, "titulo": f"Solicitar: {acta.nombre}",
+             "detalle": f"Está la cédula del cónyuge{quien}, pero falta el acta de matrimonio o concubinato como soporte."}]
 
 
 def _mejor(docs: list[Documento]) -> str:
@@ -75,6 +98,7 @@ def empleado_dict(e: Empleado, tipos: list[TipoDocumento]) -> dict:
         "ingreso": iso(e.fecha_ingreso), "civil": e.estado_civil, "estado": e.estado,
         "conyuge": {"id": conyuge.id, "nombre": conyuge.nombre, "ci": conyuge.cedula} if conyuge else None,
         "hijos": hijos_out, "docs": docs, "cells": cells, "items": items,
+        "alertas": alertas(e, cells, activos),
         "pct": round(ok / len(items) * 100) if items else 100,
     }
 

@@ -9,7 +9,7 @@ from ..db import get_db
 from ..models import Empleado, TipoDocumento, Usuario
 from ..security import usuario_actual
 from ..services import excel
-from ..services.completitud import empleado_dict
+from ..services.completitud import ACCIONES, empleado_dict
 
 router = APIRouter(prefix="/api/reportes", tags=["reportes"])
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -21,7 +21,7 @@ def _descarga(data: bytes, nombre: str) -> Response:
 
 
 def _datos(db: Session):
-    tipos = db.query(TipoDocumento).filter_by(activo=True).order_by(TipoDocumento.orden).all()
+    tipos = db.query(TipoDocumento).filter_by(activo=True).filter(TipoDocumento.key != ACCIONES).order_by(TipoDocumento.orden).all()
     emps = (db.query(Empleado).options(selectinload(Empleado.familiares), selectinload(Empleado.documentos))
             .filter(Empleado.estado == "Activo").order_by(Empleado.nombre).all())
     return tipos, [(e, empleado_dict(e, tipos)) for e in emps]

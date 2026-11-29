@@ -14,7 +14,10 @@ from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento, Usuari
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import cargas as svc
 from ..services import pdf
-from ..services.completitud import documento_dict
+from ..services.acciones import fecha_documento, registrar_desde_pdf
+from ..services.completitud import ACCIONES, CEDULA_CONYUGE, documento_dict
+from ..services.identidad import identificar
+from .empleados import EmpleadoIn, crear_empleado
 
 router = APIRouter(prefix="/api", tags=["documentos"])
 MAX_MB = 150
@@ -80,8 +83,19 @@ def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usu
         if d.familiar_id:
             db.get(Familiar, d.familiar_id).fecha_nacimiento = nac
         d.datos = {**(d.datos or {}), "Fecha de nacimiento": body.fecha_nacimiento}
+    if d.tipo_key == ACCIONES:  # no va al checklist: pasa al registro anual de acciones
+        ruta = STORAGE_DIR / d.archivo if d.archivo else None
+        paginas = [(ruta, i) for i in range(pdf.contar_paginas(ruta))] if ruta and ruta.exists() else []
+        a = registrar_desde_pdf(db, d.empleado, fecha_documento(d.datos), paginas, d.origen or f"documento_{d.id}.pdf")
+        registrar(db, u.usuario, "accion", f"Registró {a.tipo} {a.anio}", d.empleado_id)
+        db.delete(d)
+        db.commit()
+        return {"id": doc_id, "estado": "ok", "accion": a.id, "anio": a.anio}
     d.estado, d.motivo, d.validado_por, d.validado_en = "ok", None, u.usuario, datetime.now()
     db.flush()
+    db.refresh(d)
+    if d.tipo.regla == "casado" or d.tipo_key == CEDULA_CONYUGE:
+        svc.aplicar_conyuge(db, d.empleado, d.datos or {}, completar=d.tipo_key == CEDULA_CONYUGE)
     registrar(db, u.usuario, "validacion", f"Validó {db.get(TipoDocumento, d.tipo_key).nombre}", d.empleado_id)
     db.commit()
     return documento_dict(d)
@@ -106,7 +120,8 @@ def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual))
     items = []
     for c in db.query(Carga).filter(Carga.estado == "por_revisar").order_by(Carga.creado):
         items.append({"id": f"c{c.id}", "carga": c.id, "emp": c.empleado_id, "doc": f"Carga sin revisar · {c.total_paginas} páginas",
-                      "motivo": "carga", "conf": 0, "detalle": "Se procesó pero nadie ha revisado la clasificación.", "tipo": None})
+                      "motivo": "carga", "conf": 0, "detalle": "Se procesó pero nadie ha revisado la clasificación." if c.empleado_id
+                      else "No está asociada a ningún empleado: identifíquelo o regístrelo.", "tipo": None})
     for d in db.query(Documento).filter(Documento.estado == "rev").order_by(Documento.creado):
         items.append({"id": f"d{d.id}", "documento": d.id, "emp": d.empleado_id,
                       "doc": d.tipo.nombre if d.tipo else f"Página no reconocida · {d.origen}",
@@ -119,20 +134,21 @@ def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual))
 # ---------------- Cargas (PDF escaneados de un expediente) ----------------
 
 def carga_dict(c: Carga, con_texto: bool = False) -> dict:
-    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k != "texto"} for p in c.paginas]
+    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k not in ("texto", "carnet")} for p in c.paginas]
     return {"id": c.id, "empleado_id": c.empleado_id, "estado": c.estado, "archivos": [{k: a[k] for k in ("nombre", "paginas", "bytes")} for a in c.archivos],
             "paginas": paginas, "grupos": c.grupos, "total_paginas": c.total_paginas, "procesadas": c.procesadas,
             "error": c.error, "ocr": pdf.ocr_disponible(), "creado": c.creado.isoformat() if c.creado else None}
 
 
 @router.post("/cargas", status_code=201)
-async def crear_carga(background: BackgroundTasks, empleado_id: str = Form(...), archivos: list[UploadFile] = File(...),
+async def crear_carga(background: BackgroundTasks, empleado_id: str = Form(""), archivos: list[UploadFile] = File(...),
                       db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
-    if not db.get(Empleado, empleado_id):
+    """empleado_id vacío: el sistema propone de quién son los PDF y se decide al revisar."""
+    if empleado_id and not db.get(Empleado, empleado_id):
         raise HTTPException(404, "Empleado no encontrado")
     if not 1 <= len(archivos) <= MAX_PDFS_POR_CARGA:
         raise HTTPException(400, f"Suba entre 1 y {MAX_PDFS_POR_CARGA} PDF por expediente")
-    carga = Carga(empleado_id=empleado_id, usuario=u.usuario)
+    carga = Carga(empleado_id=empleado_id or None, usuario=u.usuario)
     db.add(carga)
     db.flush()
     carpeta = Path("cargas") / f"{carga.id:06d}"
@@ -155,7 +171,7 @@ async def crear_carga(background: BackgroundTasks, empleado_id: str = Form(...),
             raise HTTPException(400, f"«{a.filename}» está dañado o protegido con clave")
         info.append({"nombre": a.filename, "ruta": ruta.as_posix(), "paginas": n, "bytes": len(contenido)})
     carga.archivos, carga.total_paginas = info, sum(x["paginas"] for x in info)
-    registrar(db, u.usuario, "carga", f"Subió {len(info)} PDF ({carga.total_paginas} páginas)", empleado_id)
+    registrar(db, u.usuario, "carga", f"Subió {len(info)} PDF ({carga.total_paginas} páginas)", empleado_id or None)
     db.commit()
     background.add_task(svc.procesar_carga, carga.id)
     return carga_dict(carga)
@@ -178,7 +194,47 @@ def _carga(db: Session, carga_id: int) -> Carga:
 
 @router.get("/cargas/{carga_id}")
 def obtener_carga(carga_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
-    return carga_dict(_carga(db, carga_id))
+    c = _carga(db, carga_id)
+    salida = carga_dict(c)
+    if c.empleado_id is None and c.estado == "por_revisar":
+        salida["identidad"] = identificar(c.paginas, c.grupos, db.query(Empleado).all())
+    return salida
+
+
+@router.post("/cargas/{carga_id}/releer")
+def releer_carga(carga_id: int, background: BackgroundTasks, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Vuelve a leer los PDF ya subidos (p. ej. después de instalar el OCR o de cambiar las palabras clave)."""
+    c = _carga(db, carga_id)
+    if c.estado not in ("por_revisar", "error"):
+        raise HTTPException(409, f"La carga está en estado «{c.estado}»")
+    c.estado, c.procesadas, c.error = "procesando", 0, ""
+    registrar(db, u.usuario, "carga", f"Volvió a leer la carga #{c.id}", c.empleado_id)
+    db.commit()
+    background.add_task(svc.procesar_carga, c.id)
+    return carga_dict(c)
+
+
+class AsignarEmpleado(BaseModel):
+    empleado_id: str | None = None  # uno que ya existe…
+    nuevo: EmpleadoIn | None = None  # …o los datos del que se registra
+
+
+@router.post("/cargas/{carga_id}/empleado")
+def asignar_empleado(carga_id: int, body: AsignarEmpleado, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Dice de quién es una carga que se subió sin empleado y vuelve a clasificarla con sus datos."""
+    c = _carga(db, carga_id)
+    if c.empleado_id is not None or c.estado != "por_revisar":
+        raise HTTPException(409, "Esta carga ya tiene empleado o todavía no se puede revisar")
+    if bool(body.empleado_id) == bool(body.nuevo):
+        raise HTTPException(400, "Elija un empleado existente o complete los datos del nuevo")
+    e = crear_empleado(db, body.nuevo, u.usuario) if body.nuevo else db.get(Empleado, body.empleado_id)
+    if not e:
+        raise HTTPException(404, "Empleado no encontrado")
+    c.empleado_id = e.id
+    svc.armar_grupos(db, c, c.paginas)
+    registrar(db, u.usuario, "carga", f"Asoció la carga #{c.id} ({c.total_paginas} páginas)", e.id)
+    db.commit()
+    return carga_dict(c)
 
 
 @router.get("/cargas/{carga_id}/pagina/{n}.png")
@@ -223,6 +279,8 @@ def confirmar_carga(carga_id: int, body: Confirmacion, db: Session = Depends(get
     c = _carga(db, carga_id)
     if c.estado != "por_revisar":
         raise HTTPException(409, f"La carga está en estado «{c.estado}»")
+    if c.empleado_id is None:
+        raise HTTPException(409, "Primero indique de qué empleado es la carga")
     usadas = [p for g in body.grupos for p in g.pages]
     if sorted(usadas) != list(range(1, c.total_paginas + 1)):
         raise HTTPException(400, "Cada página debe pertenecer exactamente a un documento")

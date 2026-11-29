@@ -1,4 +1,4 @@
-# Instrucciones para Claude: instalar Expedientes RRHH en esta computadora
+# Instrucciones para Claude: instalar o actualizar Expedientes RRHH en esta computadora
 
 > Para la persona: abre Claude Code en la carpeta donde quieras el proyecto y escríbele:
 > **"Lee INSTALAR_CON_CLAUDE.md del repositorio https://github.com/mafersuarez18/ProyectoRRHHExpediente y sigue las instrucciones."**
@@ -8,6 +8,7 @@ Claude: tu objetivo es dejar el sistema funcionando en este equipo **igual que e
 
 - PostgreSQL local con la base `expedientes` y el usuario `rrhh`.
 - Los 12 empleados ficticios de demostración.
+- OCR local (Tesseract en español) para leer PDF escaneados.
 - Las pruebas automáticas pasando.
 - Un acceso directo **"Expedientes RRHH"** en el escritorio que abre el sistema y, si el servidor está apagado, lo enciende en segundo plano.
 
@@ -21,7 +22,21 @@ Habla con la persona en español y sin tecnicismos.
 - **No hagas commit ni push** salvo que la persona lo pida.
 - **No borres la carpeta `prototipo/`.** Está pendiente de borrar, pero solo cuando la dueña del proyecto lo confirme.
 
-## Pasos
+- **En la base puede haber datos reales de empleados.** No abras ni muestres su contenido (documentos, nombres, cédulas); verifica con conteos. Nunca los uses en pruebas ni en commits.
+
+## Si el sistema YA está instalado en este equipo: solo actualizar
+
+Haz doble clic en `backend\actualizar.bat`, o a mano:
+
+1. `backend\detener.bat`
+2. `git pull`
+3. Abrir con el acceso directo del escritorio.
+
+No hay más pasos: las tablas y el catálogo de documentos se actualizan solos al arrancar, sin borrar datos, y el idioma español del OCR viene en el repositorio. Solo la **primera vez** hace falta además Tesseract: `actualizar.bat` lo instala si falta (o ejecuta `powershell -ExecutionPolicy Bypass -File backend\instalar_ocr.ps1`; Windows pide permiso).
+
+Comprueba que `http://127.0.0.1:8000/api/salud` devuelve `"version":"0.3.0"` y que *Configuración → Almacenamiento* muestra el OCR activo. Si hay cargas que se subieron sin OCR, usa **Volver a leer** en su revisión.
+
+## Pasos (instalación desde cero)
 
 ### 1. Verificar requisitos
 
@@ -60,6 +75,7 @@ Es un repositorio privado. Si git pide iniciar sesión, la persona debe hacerlo 
 El script [backend/instalar.ps1](backend/instalar.ps1) hace todo:
 
 - crea `backend/.venv` e instala las dependencias;
+- instala Tesseract (OCR) con winget si falta; Windows puede pedir permiso;
 - crea el usuario `rrhh` con una clave aleatoria y la base `expedientes`;
 - escribe `backend/.env`;
 - crea las tablas, el catálogo de documentos, el usuario admin y la demo;
@@ -83,7 +99,7 @@ Opciones del instalador:
 - `-SinPruebas`: no corre las pruebas.
 - `-SinAcceso`: no crea el acceso directo.
 
-La salida debe terminar en `==> Listo` y mostrar `19 passed` (o más) en las pruebas.
+La salida debe terminar en `==> Listo` y mostrar `40 passed` (o más) en las pruebas.
 
 ### 4. Verificar
 
@@ -92,13 +108,13 @@ La salida debe terminar en `==> Listo` y mostrar `19 passed` (o más) en las pru
    ```
    curl http://127.0.0.1:8000/api/salud
    ```
-   Debe devolver `{"ok":true,...}`. La primera vez tarda unos 10–15 segundos.
+   Debe devolver `{"ok":true,...}`. Si `curl` falla (en algunos equipos da "Empty reply"), usa `Invoke-RestMethod` de PowerShell. La primera vez tarda unos 10–15 segundos.
 3. Pide a la persona que entre con:
    - Usuario: `admin`
    - Clave: `Cambiar.2026`
 
    Recomiéndale cambiar la clave en *Configuración → Usuarios*.
-4. Opcional: en *Configuración → Almacenamiento* debe decir **PostgreSQL**.
+4. En *Configuración → Almacenamiento* debe decir **PostgreSQL** y mostrar el OCR activo.
 
 ### 5. Informar
 
@@ -110,7 +126,7 @@ Dile a la persona, en pocas líneas:
 
 ## Qué NO se copia desde el otro equipo
 
-`git clone` trae el código, no los datos. La demo se regenera idéntica. En cambio, **no** se transfieren:
+`git clone` y `git pull` traen el código, no los datos (a propósito: son expedientes personales y no deben estar en GitHub). La demo se regenera idéntica. En cambio, **no** se transfieren:
 - los cambios hechos a mano en *Configuración* en el otro equipo;
 - los expedientes o PDF cargados allá;
 - los usuarios creados allá.
@@ -125,6 +141,7 @@ Para llevar datos reales habría que hacer un respaldo con `pg_dump` y copiar `b
 | "PostgreSQL rechazo la operacion" | Clave de `postgres` incorrecta. Pedirla de nuevo |
 | "PostgreSQL no responde" | Servicio apagado: `services.msc` → `postgresql-x64-NN` → Iniciar |
 | El acceso directo dice "No se pudo encender el servidor" | Ver `backend\logs\servidor.log`. Si el puerto 8000 está ocupado, ejecutar `backend\detener.bat` |
+| Páginas "Sin clasificar 0%" y aviso de OCR | Falta Tesseract: `backend\instalar_ocr.ps1`, reiniciar el sistema y **Volver a leer** |
 | Falla `pip install` | Proxy o red corporativa: reintentar o pedir acceso a pypi.org |
 | Las pantallas se ven sin estilos | El frontend carga Tailwind y las fuentes desde internet (pendiente de copiarlos al servidor) |
 

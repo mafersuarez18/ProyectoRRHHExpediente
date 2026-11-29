@@ -34,7 +34,7 @@ def test_carga_y_confirmacion_completa_el_expediente(client, ejemplos):
     grupos = [dict(g, confirmado=True) for g in carga["grupos"]]
     grupos[-1].update(tipo="rutagrama", fields=[["Dirección", "Caracas"]])
     r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
-    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0}
+    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0, "acciones": 0}
 
     maria = _emp(client, "IBM-0482")
     assert maria["pct"] == 100
@@ -175,8 +175,11 @@ def test_cedula_de_familiar_no_se_toma_como_del_empleado(client, tmp_path):
     d.output(str(ruta))
     r = client.post("/api/cargas", data={"empleado_id": "IBM-0482"}, files=[("archivos", ("cedulas.pdf", open(ruta, "rb"), "application/pdf"))])
     g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
-    assert [x["tipo"] for x in g] == ["cedula", "hijos", "cedula"]
+    assert [x["tipo"] for x in g] == ["cedula", "hijos", "cedula_conyuge"]
     assert g[0]["conf"] >= 80 and "nota" in g[1]
+    # la del empleado lleva su nombre registrado (no está en la página); las ajenas no
+    assert dict(g[0]["fields"])["Nombre"] == "María Alejandra Pérez Rodríguez" and g[0]["nota"] == ""
+    assert dict(g[2]["fields"])["Nombre del cónyuge"] == "Carlos Silva"
     hijo = g[1]
     assert dict(hijo["fields"])["Cédula del hijo"] == "V-31.222.333"
     assert dict(hijo["fields"])["Fecha de nacimiento"] == "02/06/2011"
@@ -187,3 +190,233 @@ def test_cedula_de_familiar_no_se_toma_como_del_empleado(client, tmp_path):
     client.post(f"/api/cargas/{r.json()['id']}/confirmar", json={"grupos": grupos})
     sofia = next(h for h in client.get("/api/empleados/IBM-0482").json()["hijos"] if h["id"] == hijo["familiar_id"])
     assert sofia["ci"] == "V-31.222.333"
+
+
+# ---------------- Empleado nuevo desde PDF ----------------
+
+def _subir(client, ruta, **data):
+    r = client.post("/api/cargas", data=data, files=[("archivos", (ruta.name, open(ruta, "rb"), "application/pdf"))])
+    assert r.status_code == 201, r.text
+    return client.get(f"/api/cargas/{r.json()['id']}").json()
+
+
+def test_pdf_de_empleado_existente_se_reconoce(client, ejemplos):
+    carga = _subir(client, ejemplos / "Perez_Maria_PDF1.pdf")
+    assert carga["empleado_id"] is None and carga["identidad"]["existente"] == "IBM-0482"
+    item = next(b for b in client.get("/api/bandeja").json() if b.get("carga") == carga["id"])
+    assert item["emp"] is None
+    # sin empleado no se puede guardar
+    grupos = [dict(g, confirmado=True) for g in carga["grupos"]]
+    assert client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos}).status_code == 409
+    # no se puede duplicar a la persona, aunque la cédula venga escrita distinto
+    nuevo = {"id": "IBM-9999", "nombre": "María Pérez", "cedula": "v12345678"}
+    assert client.post(f"/api/cargas/{carga['id']}/empleado", json={"nuevo": nuevo}).status_code == 409
+    assert client.get("/api/empleados/IBM-9999").status_code == 404
+    r = client.post(f"/api/cargas/{carga['id']}/empleado", json={"empleado_id": "IBM-0482"})
+    assert r.status_code == 200 and r.json()["empleado_id"] == "IBM-0482"
+    assert client.post(f"/api/cargas/{carga['id']}/empleado", json={"empleado_id": "IBM-0511"}).status_code == 409
+    client.delete(f"/api/cargas/{carga['id']}")
+
+
+def test_registrar_empleado_nuevo_desde_pdf(client, ejemplos):
+    carga = _subir(client, ejemplos / "Nuevo_Empleado.pdf")
+    ident = carga["identidad"]
+    p = ident["propuesta"]
+    assert ident["existente"] is None and ident["parecidos"] == []
+    assert (p["nombre"], p["cedula"], p["id"]) == ("Pedro Luis Gómez Arias", "V-17.222.333", "IBM-0815")
+    assert (p["cargo"], p["area"], p["fecha_ingreso"]) == ("Analista de Datos", "Cloud & AI", "2025-02-03")
+    nuevo = {k: p[k] for k in ("id", "nombre", "cedula", "cargo", "area", "fecha_ingreso", "estado_civil")}
+    c2 = client.post(f"/api/cargas/{carga['id']}/empleado", json={"nuevo": nuevo}).json()
+    # ya con su cédula, la otra se propone como del cónyuge
+    assert [g["tipo"] for g in c2["grupos"]] == ["contrato", "ivss", "cedula", "cedula_conyuge", "acciones"]
+    grupos = [dict(g, confirmado=True) for g in c2["grupos"]]
+    sin_fecha = [dict(g, fields=[["Fecha", ""]]) if g["tipo"] == "acciones" else g for g in grupos]
+    assert client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": sin_fecha}).status_code == 400
+    r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
+    assert r.json()["creados"] == 4 and r.json()["acciones"] == 1, r.text
+    e = _emp(client, "IBM-0815")
+    assert e["conyuge"]["nombre"] == "Laura Díaz Romero" and e["conyuge"]["ci"] == "V-18.444.555"
+    # cédula del cónyuge sin acta → alerta y faltante
+    assert e["cells"]["matrimonio"] == "falta" and [a["clave"] for a in e["alertas"]] == ["acta_conyuge"]
+    acc = client.get("/api/empleados/IBM-0815/acciones").json()
+    assert len(acc) == 1 and acc[0]["anio"] == 2025 and acc[0]["tiene_archivo"]
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(client.get("/api/empleados/IBM-0815/expediente.zip").content))
+    assert any("/Acciones/2025_" in n for n in z.namelist())
+    assert client.post("/api/empleados/IBM-0815/solicitudes", json={"documento": "Acta"}).status_code == 201
+    assert client.get("/api/actividad?empleado_id=IBM-0815").json()[0]["accion"] == "solicitud"
+
+
+# ---------------- Beneficio de acciones por año ----------------
+
+def test_acciones_por_anio_se_clasifican_solas(client, ejemplos):
+    antes = len(client.get("/api/bonos/sin-asignar").json())
+    r = client.post("/api/acciones/lotes", data={"anio": 2026, "tipo_bono": "Plan de compra de acciones (ESPP)", "origen": "Digital"},
+                    files=[("archivos", ("a.pdf", open(ejemplos / "Acciones_2026.pdf", "rb"), "application/pdf"))])
+    assert r.status_code == 201 and client.get(f"/api/acciones/lotes/{r.json()[0]['id']}").json()["estado"] == "listo"
+    for eid in ("IBM-0482", "IBM-0511", "IBM-0640", "IBM-0319", "IBM-0588"):  # 3 por cédula, 2 por N° de empleado
+        assert [a["anio"] for a in client.get(f"/api/empleados/{eid}/acciones").json()] == [2026], eid
+    sin = client.get("/api/acciones/sin-asignar").json()
+    assert len(sin) == 1 and sin[0]["sugerido"] == "IBM-0402"
+    assert client.post(f"/api/acciones/{sin[0]['id']}/asignar", json={"empleado_id": "IBM-0402"}).status_code == 200
+    anio = next(a for a in client.get("/api/acciones/anios").json() if a["anio"] == 2026)
+    assert anio["registros"] == anio["asignados"] == 6
+    assert len(client.get("/api/bonos/sin-asignar").json()) == antes  # no se mezclan con los bonos
+    # el ZIP de un empleado solo lleva su página, no el PDF con las de los demás
+    import io
+    import zipfile
+    from pypdf import PdfReader
+    z = zipfile.ZipFile(io.BytesIO(client.get("/api/empleados/IBM-0511/expediente.zip").content))
+    pdf = PdfReader(io.BytesIO(z.read(next(n for n in z.namelist() if "/Acciones/" in n))))
+    assert len(pdf.pages) == 1 and "José Gregorio" in pdf.pages[0].extract_text()
+
+
+def test_numero_de_empleado_solo_digitos_necesita_etiqueta():
+    from types import SimpleNamespace
+    from app.services.bonos import por_numero
+    e = [SimpleNamespace(id="0482")]
+    assert por_numero("Employee ID: 0482", e) and por_numero("N° empleado: 0482", e)
+    assert not por_numero("Monto 0482 USD", e) and not por_numero("Employee ID: 04821", e)
+
+
+# ---------------- Cédula del cónyuge sin acta ----------------
+
+def test_alerta_si_hay_cedula_de_conyuge_sin_acta(client):
+    assert _emp(client, "IBM-0702")["alertas"] == []
+    r = client.post("/api/empleados/IBM-0702/familiares", json={"parentesco": "conyuge", "nombre": "Ana Ríos", "cedula": ""})
+    assert _emp(client, "IBM-0702")["alertas"] == []  # sin cédula: falta el acta, pero no hay alerta
+    client.patch(f"/api/empleados/IBM-0702/familiares/{r.json()['id']}", json={"parentesco": "conyuge", "nombre": "Ana Ríos", "cedula": "V-19.000.111"})
+    a = _emp(client, "IBM-0702")["alertas"]
+    assert len(a) == 1 and "Ana Ríos" in a[0]["detalle"]
+    assert _emp(client, "IBM-0402")["alertas"] == []  # tiene cédula de cónyuge y acta
+    client.delete(f"/api/empleados/IBM-0702/familiares/{r.json()['id']}")
+
+
+def test_acta_de_concubinato_se_reconoce_y_quita_la_alerta(client, tmp_path):
+    from fpdf import FPDF
+    d = FPDF(); d.add_page(); d.set_font("Helvetica", size=12)
+    for l in ("ACTA DE CONCUBINATO", "Registro Civil. Declaran su union estable de hecho.", "Nombre del conyuge: Laura Diaz Romero", "V-18.444.555", "Fecha: 01/02/2024"):
+        d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "acta.pdf"; d.output(str(ruta))
+    carga = _subir(client, ruta, empleado_id="IBM-0815")
+    assert [g["tipo"] for g in carga["grupos"]] == ["matrimonio"]
+    client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": [dict(carga["grupos"][0], confirmado=True)]})
+    e = _emp(client, "IBM-0815")
+    assert e["cells"]["matrimonio"] == "ok" and e["alertas"] == []
+
+
+def test_base_anterior_se_migra(tmp_path):
+    """cargas.empleado_id era obligatorio: la base existente se adapta sin perder datos."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    codigo = """
+from sqlalchemy import text
+from app.db import Base, engine, crear_tablas
+from app import models
+models.Carga.__table__.c.empleado_id.nullable = False
+Base.metadata.create_all(engine)
+models.Carga.__table__.c.empleado_id.nullable = True
+from sqlalchemy.orm import Session
+with Session(engine) as s:
+    s.add(models.Empleado(id='A', nombre='Aaa', cedula='V-1')); s.flush()
+    s.add(models.Carga(id=7, empleado_id='A')); s.flush()
+    s.add(models.Documento(empleado_id='A', carga_id=7)); s.commit()
+crear_tablas(); crear_tablas()
+with Session(engine) as s:
+    s.add(models.Carga(empleado_id=None)); s.commit()
+    assert s.query(models.Carga).count() == 2
+    assert s.query(models.Documento).one().carga_id == 7
+    assert not s.execute(text('PRAGMA foreign_key_check')).all()
+    assert 'cargas_vieja' not in s.execute(text("select group_concat(sql) from sqlite_master")).scalar()
+    s.delete(s.get(models.Carga, 7)); s.commit()
+"""
+    import os
+    r = subprocess.run([sys.executable, "-c", codigo], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                       env={**os.environ, "DATABASE_URL": f"sqlite:///{(tmp_path / 'vieja.db').as_posix()}"})
+    assert r.returncode == 0, r.stderr
+
+
+def test_volver_a_leer_una_carga(client, ejemplos):
+    carga = _subir(client, ejemplos / "Perez_Maria_PDF2.pdf")
+    assert client.post(f"/api/cargas/{carga['id']}/releer").status_code == 200
+    c2 = client.get(f"/api/cargas/{carga['id']}").json()
+    assert c2["estado"] == "por_revisar" and [g["tipo"] for g in c2["grupos"]] == [g["tipo"] for g in carga["grupos"]]
+    client.delete(f"/api/cargas/{carga['id']}")
+
+
+def test_registrar_sin_cargo_area_ni_fecha(client, ejemplos):
+    carga = _subir(client, ejemplos / "Perez_Maria_PDF2.pdf")
+    nuevo = {"id": "IBM-0901", "nombre": "Nora Paz Gil", "cedula": "V-21.333.444", "cargo": "", "area": "", "estado_civil": "Soltero(a)"}
+    r = client.post(f"/api/cargas/{carga['id']}/empleado", json={"nuevo": nuevo})
+    assert r.status_code == 200, r.text
+    e = _emp(client, "IBM-0901")
+    assert (e["cargo"], e["area"], e["ingreso"]) == ("", "", None)
+    assert client.get("/api/empleados/exportar.xlsx").status_code == 200
+    client.delete(f"/api/cargas/{carga['id']}")
+
+
+def test_numero_de_empleado_opcional_y_definitivo_despues(client, ejemplos):
+    carga = _subir(client, ejemplos / "Perez_Maria_PDF2.pdf")
+    nuevo = {"id": "", "nombre": "Iris Luna Mar", "cedula": "v22333444"}
+    r = client.post(f"/api/cargas/{carga['id']}/empleado", json={"nuevo": nuevo})
+    assert r.status_code == 200 and r.json()["empleado_id"] == "SN-V22333444", r.text
+    grupos = [dict(g, confirmado=bool(g["tipo"]), descartar=not g["tipo"]) for g in r.json()["grupos"]]
+    assert client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos}).status_code == 200
+    client.post("/api/bonos/individual", data={"empleado_id": "SN-V22333444", "anio": 2026, "tipo_bono": "Bono especial"})
+    client.post("/api/acciones/individual", data={"empleado_id": "SN-V22333444", "anio": 2026, "tipo_bono": "X"})
+    antes = _emp(client, "SN-V22333444")
+    assert client.patch("/api/empleados/SN-V22333444", json={"id": "IBM-0482"}).status_code == 409  # ocupado
+    assert client.patch("/api/empleados/SN-V22333444", json={"id": "", "cargo": "Analista"}).json()["id"] == "SN-V22333444"
+    r = client.patch("/api/empleados/SN-V22333444", json={"id": "IBM-0955", "area": "Ventas"})
+    assert r.status_code == 200 and r.json()["id"] == "IBM-0955", r.text
+    assert client.get("/api/empleados/SN-V22333444").status_code == 404
+    e = _emp(client, "IBM-0955")
+    assert (e["ci"], e["cargo"], e["area"]) == ("V-22.333.444", "Analista", "Ventas")
+    assert e["items"] == antes["items"] and e["conyuge"] == antes["conyuge"] and e["hijos"] == antes["hijos"]
+    assert len(client.get("/api/empleados/IBM-0955/bonos").json()) == len(client.get("/api/empleados/IBM-0955/acciones").json()) == 1
+    doc = next(d for d in client.get("/api/empleados/IBM-0955/documentos").json() if d["tiene_archivo"])
+    assert client.get(f"/api/documentos/{doc['id']}/pdf").status_code == 200
+    assert client.get("/api/actividad?empleado_id=IBM-0955&limite=50").json()[-1]["detalle"].startswith(("Registró", "Asoció", "Subió"))
+    assert client.get("/api/bootstrap").status_code == 200
+
+
+def test_excel_sin_numero_y_numero_definitivo(client):
+    from app.services import excel
+    def importar(*filas):
+        return client.post("/api/empleados/importar", files={"archivo": ("e.xlsx", excel.libro("E", excel.COLUMNAS_EMPLEADOS, list(filas)))}).json()
+    assert importar(["", "Omar Sol Rey", "V23444555", "", "", "", "", ""])["nuevos"] == 1
+    assert _emp(client, "SN-V23444555")["ci"] == "V-23.444.555"
+    assert importar(["", "Omar Sol Rey", "V-23.444.555", "Chofer", "", "", "", ""]) == {"nuevos": 0, "actualizados": 1, "errores": []}
+    assert importar(["IBM-0966", "Omar Sol Rey", "V-23.444.555", "Chofer", "", "", "", ""]) == {"nuevos": 0, "actualizados": 1, "errores": []}
+    assert _emp(client, "IBM-0966")["cargo"] == "Chofer" and client.get("/api/empleados/SN-V23444555").status_code == 404
+
+
+def test_pantallas_no_quedan_viejas_en_el_navegador(client):
+    for url in ("/expediente.html", "/assets/shell.js"):
+        assert client.get(url).headers["cache-control"] == "no-cache"
+    assert client.get("/api/bootstrap").headers["cache-control"] == "no-store"
+
+
+def test_catalogo_viejo_se_actualiza_solo_una_vez(client):
+    from app import catalogo
+    from app.db import SessionLocal
+    from app.models import Ajuste, TipoDocumento
+    with SessionLocal() as db:
+        assert db.get(Ajuste, "catalogo").valor == catalogo.VERSION  # lo aplicó el arranque
+        antes = {t.key: (t.nombre, t.paginas, list(t.campos), list(t.palabras_clave)) for t in db.query(TipoDocumento)}
+        t = db.get(TipoDocumento, "contrato")
+        t.paginas, t.campos = "2–4", ["Tipo de contrato", "Fecha de inicio"]
+        m = db.get(TipoDocumento, "matrimonio")
+        m.nombre, m.palabras_clave = "Acta de matrimonio", ["Acta de matrimonio", "Registro Civil", "contrayentes"]
+        db.delete(db.get(Ajuste, "catalogo"))
+        db.commit()
+        assert len(catalogo.actualizar(db)) == 4
+        assert {t.key: (t.nombre, t.paginas, list(t.campos), list(t.palabras_clave)) for t in db.query(TipoDocumento)} == antes
+        # lo que luego se quite en Configuración no vuelve en el siguiente arranque
+        db.get(TipoDocumento, "matrimonio").palabras_clave = ["Acta de matrimonio"]
+        db.commit()
+        assert catalogo.actualizar(db) == [] and db.get(TipoDocumento, "matrimonio").palabras_clave == ["Acta de matrimonio"]
+        db.get(TipoDocumento, "matrimonio").palabras_clave = antes["matrimonio"][3]
+        db.commit()

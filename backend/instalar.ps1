@@ -33,6 +33,10 @@ Correr $py @('-m', 'pip', 'install', '--quiet', '--upgrade', 'pip')
 Correr $py @('-m', 'pip', 'install', '--quiet', '-r', 'requirements.txt')
 Write-Host "Dependencias instaladas."
 
+# 2b. OCR: leer PDF escaneados sin texto (el idioma espanol ya viene en backend\tessdata)
+Paso "OCR (lectura de PDF escaneados)"
+& (Join-Path $backend "instalar_ocr.ps1")
+
 # 3. PostgreSQL: usuario rrhh + base expedientes + .env ----------------------
 Paso "Base de datos PostgreSQL"
 $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue |
