@@ -160,6 +160,7 @@ def reunir(paginas: list[dict], grupos: list[dict]) -> dict:
 def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
     info = reunir(paginas, grupos)
     hijos = [f for f in emp.familiares if f.parentesco == "hijo"] if emp else []
+    cony = next((f for f in emp.familiares if f.parentesco == "conyuge"), None) if emp else None
     conocidos = {digitos(b["cedula"]): b for b in info["beneficiarios"] if b["cedula"]}
     ingreso = info["ingreso"] or (emp.fecha_ingreso.strftime("%d/%m/%Y") if emp and emp.fecha_ingreso else "")
 
@@ -173,6 +174,12 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             if f is not None and valor and (not f[1] or (reemplazar and f[1] != valor)):
                 f[1] = valor
                 puestos.append(f"{campo} ({fuente})")
+
+        def de_ficha():  # el cónyuge ya registrado no se vuelve a pedir
+            if cony and not cony.nombre.startswith("Cónyuge ("):
+                poner("Nombre del cónyuge", cony.nombre, "ficha del empleado")
+            if cony:
+                poner("Cédula del cónyuge", cony.cedula, "ficha del empleado")
 
         texto = "\n".join(paginas[n - 1]["texto"] for n in g["pages"])
         carnet = next((paginas[n - 1]["carnet"] for n in g["pages"] if paginas[n - 1].get("carnet")), {})
@@ -198,9 +205,13 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             if emp:
                 poner("Cargo", emp.cargo, "ficha del empleado")
         elif g["tipo"] == "cedula":
-            if emp and set(cedulas(texto)) == {emp.cedula}:  # es la suya: su nombre ya se conoce
-                if "Nombre" in campos:
-                    campos["Nombre"][1] = emp.nombre
+            leidas = set(cedulas(texto))
+            if emp and (g.get("manual") or leidas <= {emp.cedula}):  # es la suya: sus datos ya están en la ficha
+                for campo, valor in (("Nombre", emp.nombre), ("Cédula", emp.cedula)):
+                    if campo in campos and valor:
+                        campos[campo][1] = valor
+                if emp.cedula and leidas and emp.cedula not in leidas:
+                    dudas.append(f"en la imagen se lee {', '.join(sorted(leidas))}, distinta a la de la ficha")
             else:
                 poner("Nombre", nombre_carnet, "carnet")
         elif g["tipo"] == "ivss":
@@ -230,9 +241,12 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
                 puestos.append(f"{len([n for n in nuevos if n[1]])} persona(s) (tabla de la planilla)")
         elif g["tipo"] == "rutagrama":
             poner("Dirección", info["contrato"]["Dirección"], "contrato")
+        elif g["tipo"] == "matrimonio":
+            de_ficha()
         elif g["tipo"] == "cedula_conyuge":
             ci = (campos.get("Cédula del cónyuge") or ["", ""])[1]
             d = datos_por_cedula(ci, info["planillas"], info["beneficiarios"])
+            de_ficha()
             poner("Nombre del cónyuge", nombre_carnet, "carnet")
             poner("Nombre del cónyuge", d["nombre"], "seguro de vida")
         elif g.get("hijo"):

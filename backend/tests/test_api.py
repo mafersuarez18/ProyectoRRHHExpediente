@@ -420,3 +420,15 @@ def test_catalogo_viejo_se_actualiza_solo_una_vez(client):
         assert catalogo.actualizar(db) == [] and db.get(TipoDocumento, "matrimonio").palabras_clave == ["Acta de matrimonio"]
         db.get(TipoDocumento, "matrimonio").palabras_clave = antes["matrimonio"][3]
         db.commit()
+
+
+def test_paginas_separadas_a_mano_se_llenan_con_la_ficha(client, ejemplos):
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0482"}, files=[("archivos", ("a.pdf", open(next(ejemplos.glob("*.pdf")), "rb"), "application/pdf"))])
+    cid = r.json()["id"]
+    emp = _emp(client, "IBM-0482")
+    p = client.post(f"/api/cargas/{cid}/proponer", json={"tipo": "cedula", "pages": [1]})
+    assert p.status_code == 200
+    assert dict(p.json()["fields"]) == {"Cédula": emp["ci"], "Nombre": emp["nombre"]}  # nada que volver a escribir
+    assert any(f[0] == "Cédula del hijo" for f in client.post(f"/api/cargas/{cid}/proponer", json={"tipo": "hijos", "pages": [1]}).json()["fields"])
+    assert client.post(f"/api/cargas/{cid}/proponer", json={"tipo": "cedula", "pages": [99]}).status_code == 400
+    client.delete(f"/api/cargas/{cid}")

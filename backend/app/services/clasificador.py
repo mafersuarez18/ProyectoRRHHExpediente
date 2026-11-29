@@ -26,6 +26,7 @@ RE_FECHA_TXT = re.compile(r"\b(\d{1,2})\s+(?:de\s+)?(" + "|".join(MESES) + r")\s
 RE_FECHA_DIAS = re.compile(r"\b(\d{1,2})\s+d[ií]as?\s+del\s+mes\s+de\s+(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
 MAX_CHARS_CEDULA = 600
 TITULO = 160  # el título propiamente dicho, después del membrete
+HOJA_LLENA, HOJA_SUELTA = 500, 150  # letras por página
 ENCABEZADO = 300  # caracteres del comienzo de la página donde suele estar el título
 
 
@@ -184,6 +185,13 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     for p in paginas:
         ranking = puntuar(p["texto"], tipos)
         carnet = next((t for t in tipos if t["key"] == "cedula"), None)
+        if carnet and p.get("es_cedula"):
+            numero = p.get("numero", "")
+            g = {"tipo": "cedula" if numero else None, "pages": [p["n"]], "conf": 60 if numero else 25, "palabras": ["formato de cédula"], "_texto": p["texto"],
+                 "nota": "" if numero else "Es una cédula, pero no se lee bien el número. Elija de quién es: empleado, cónyuge o hijo(a)."}
+            grupos.append(g)
+            actual = None
+            continue
         if carnet and parece_cedula(p["texto"]) and (not ranking or len(ranking[0][1]) == 1):
             hallados = next((h for t, h in ranking if t["key"] == "cedula"), ["formato de cédula"])
             actual = {"tipo": "cedula", "pages": [p["n"]], "conf": 75, "nota": "", "palabras": hallados, "_texto": p["texto"]}
@@ -211,7 +219,10 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
                       "palabras": hallados, "_texto": p["texto"]}
             grupos.append(actual)
         else:
-            if actual and actual["tipo"] and len(actual["pages"]) < max_paginas(
+            # una hoja casi vacía después de hojas llenas (un carnet, una foto) no es continuación: mejor que alguien diga qué es
+            llenas = actual and len(actual["_texto"]) / len(actual["pages"]) >= HOJA_LLENA
+            suelta = llenas and len(p["texto"].strip()) < HOJA_SUELTA
+            if not suelta and actual and actual["tipo"] and len(actual["pages"]) < max_paginas(
                     next(t["paginas"] for t in tipos if t["key"] == actual["tipo"])):
                 actual["pages"].append(p["n"])  # continuación del documento anterior
                 actual["_texto"] += "\n" + p["texto"]
@@ -235,7 +246,7 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
         if vacios and not g["nota"]:
             g["nota"] = "No se pudo leer: " + ", ".join(vacios) + "."
         salida.append({
-            "id": f"g{i}", "tipo": g["tipo"], "label": tipo["nombre"] if tipo else "Página no reconocida",
+            "id": f"g{i}", "tipo": g["tipo"], "label": tipo["nombre"] if tipo else "Cédula por identificar" if g["palabras"] == ["formato de cédula"] else "Página no reconocida",
             "pages": g["pages"], "conf": g["conf"], "fields": campos, "nota": g["nota"],
             "palabras": g["palabras"], "hijo": bool(tipo and tipo["regla"] == "por_hijo"),
         })

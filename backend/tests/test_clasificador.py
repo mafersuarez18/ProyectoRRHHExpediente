@@ -217,3 +217,40 @@ def test_el_titulo_manda_y_cierre_del_rutagrama():
     g = clasificar([{"n": 1, "texto": "RECORRIDO HABITUAL DEL TRABAJADOR" + relleno}, {"n": 2, "texto": cierre}], tipos)
     assert [(x["tipo"], x["pages"]) for x in g] == [("rutagrama", [1, 2])]
     assert cargo_riesgos("el desempeño de su actividad laboral\ncomo LÍDER DE ÁREA de la empresa, así") == "Líder de Área"
+
+
+def test_cedulas_sueltas_no_se_suman_al_contrato():
+    from app.seed import TIPOS as T
+    tipos = [{"key": k, "nombre": n, "regla": r, "paginas": pg, "palabras_clave": kw, "campos": []} for k, n, _, _, r, pg, kw, _, _ in T]
+    lleno = "CONTRATO DE TRABAJO por tiempo indeterminado" + " texto general de la empresa y sus condiciones" * 20
+    paginas = [{"n": 1, "texto": lleno}, {"n": 2, "texto": "texto general de la empresa" * 30}, {"n": 3, "texto": "ruido"},
+               {"n": 4, "texto": "ruido " * 40, "es_cedula": True, "numero": ""}, {"n": 5, "texto": "V-12.345.678 ruido", "es_cedula": True, "numero": "V-12.345.678"}]
+    g = clasificar(paginas, tipos)
+    assert [(x["tipo"], x["pages"]) for x in g] == [("contrato", [1, 2]), (None, [3]), (None, [4]), ("cedula", [5])]
+    assert g[2]["label"] == "Cédula por identificar"
+
+
+def test_pagina_girada_se_endereza(tmp_path):
+    import pytest
+    import pypdfium2 as pdfium
+    from fpdf import FPDF
+    from PIL import Image
+    from app.services import pdf
+    if not pdf.ocr_disponible():
+        pytest.skip("sin Tesseract")
+    d = FPDF(); d.add_page(); d.set_font("Helvetica", size=14)
+    for _ in range(20):
+        d.cell(0, 9, "El trabajador se compromete a cumplir las condiciones de la empresa", new_x="LMARGIN", new_y="NEXT")
+    d.output(str(tmp_path / "derecha.pdf"))
+    doc = pdfium.PdfDocument(str(tmp_path / "derecha.pdf")); im = doc[0].render(scale=200 / 72).to_pil().convert("RGB"); doc.close()
+    for vuelta, giro in ((180, 180), (90, 90), (270, 270), (0, 0)):  # escaneada con esa vuelta hacia la izquierda
+        ruta = tmp_path / f"g{vuelta}.pdf"
+        im.rotate(vuelta, expand=True).save(str(ruta), resolution=200)
+        p = pdf.texto_paginas(ruta)[0]
+        assert p["giro"] == giro and "trabajador se compromete" in p["texto"]
+        pdf.extraer_paginas([(ruta, 0, p["giro"])], tmp_path / "s.pdf")  # lo guardado queda derecho
+        doc = pdfium.PdfDocument(str(tmp_path / "s.pdf")); alto, ancho = doc[0].get_height(), doc[0].get_width(); doc.close()
+        assert alto > ancho and pdf.texto_paginas(tmp_path / "s.pdf")[0]["giro"] == 0
+        import io
+        v = Image.open(io.BytesIO(pdf.render_png(ruta, 0, 300, p["giro"])))
+        assert v.height > v.width and abs(v.width - 300) <= 2

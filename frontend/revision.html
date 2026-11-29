@@ -131,13 +131,16 @@ App.ready(async D => {
   const G = carga.grupos.map(g => ({ ...g, fields: g.fields.map(f => [...f]), ok: !!g.tipo && g.conf >= U, discarded: false }));
   let sel = { g: G[0].id, p: G[0].pages[0] }, zoom = 1, rot = 0, first = true;
   const pageOf = p => G.find(g => g.pages.includes(p));
-  const range = g => g.pages.length > 1 ? `Págs ${g.pages[0]}–${g.pages[g.pages.length - 1]}` : `Pág ${g.pages[0]}`;
+  const seguidas = g => g.pages.every((p, i) => p === g.pages[0] + i);
+  const range = g => !seguidas(g) ? `Págs ${g.pages.join(', ')}` : g.pages.length > 1 ? `Págs ${g.pages[0]}–${g.pages[g.pages.length - 1]}` : `Pág ${g.pages[0]}`;
   const opts = cur => `<option value="">Elegir tipo de documento…</option>${App.tiposActivos().map(t => `<option value="${t.key}" ${cur === t.key ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}<option value="__complemento" ${cur === '__complemento' ? 'selected' : ''}>Carpeta de complemento (documentos varios)</option><option value="__descartar">Descartar página (no pertenece al expediente)</option>`;
-  const img = (n, w = 900) => App.url(`/api/cargas/${carga.id}/pagina/${n}.png?ancho=${w}`);
+  const img = (n, w = 900) => App.url(`/api/cargas/${carga.id}/pagina/${n}.png?ancho=${w}&g=${(carga.paginas[n - 1] || {}).giro || 0}`);
   const faltantes = e.items.filter(i => i.st === 'falta' && i.hijo_id == null).map(i => App.tipo(i.key)).filter(Boolean);
   const esHijo = k => (App.tipo(k) || {}).regla === 'por_hijo';
   const camposDe = k => ((App.tipo(k) || {}).extraer || []).map(c => [c, '']);
 
+  // La cédula del empleado: sus datos ya están en la ficha, no se vuelven a pedir
+  const deFicha = g => g.tipo === 'cedula' && g.fields.length > 0 && g.fields.every(f => f[1] && (f[1] === e.nombre || f[1] === e.ci));
   const kidInfo = g => {
     const f = g.fields.find(x => /nacimiento/i.test(x[0]));
     const iso = f && App.fromDMY(f[1]);
@@ -146,6 +149,28 @@ App.ready(async D => {
     return `<strong class="text-ib-70">Edad calculada:</strong> ${a} años · cumple 21 el <span class="mono">${App.fmtD(App.d21(iso))}</span>${a < 21 ? ` (en ${d} días)` : ''} <span class="ml-1">${App.kidTag(iso)}</span>`;
   };
   const kidSelect = g => `<div class="sm:col-span-2"><label class="block text-[11px] text-cg-70 mb-1">¿De qué hijo(a) es?</label><select data-fam="${g.id}" class="w-full h-8 px-2 bg-white text-sm">${e.hijos.map(h => `<option value="${h.id}" ${g.familiar_id === h.id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}<option value="" ${g.familiar_id ? '' : 'selected'}>Hijo(a) nuevo (se registra con estos datos)</option></select></div>`;
+
+  // Separar o mover la página que se está viendo
+  const pageTools = g => {
+    if (g.discarded || sel.g !== g.id || (g.pages.length < 2 && G.length < 2)) return '';
+    const i = g.pages.indexOf(sel.p), n = g.pages.length, b = 'h-7 px-2 bg-white border border-cg-20 hover:bg-ib-10 text-ib-60 flex items-center gap-1';
+    return `<div class="flex items-center gap-2 flex-wrap text-xs bg-cg-10 px-3 py-2"><span class="text-cg-70">Página <strong>${sel.p}</strong>:</span>
+      ${n > 1 ? `<button data-sep="una" class="${b}"><span class="ms text-[15px]">content_cut</span>Separar esta página</button>` : ''}
+      ${n > 1 && i > 0 && i < n - 1 ? `<button data-sep="resto" class="${b}"><span class="ms text-[15px]">content_cut</span>Separar de la ${sel.p} a la ${g.pages[n - 1]}</button>` : ''}
+      ${G.length > 1 ? `<select data-mover class="h-7 px-2 bg-white border border-cg-20 text-cg-70 max-w-full"><option value="">Mover a otro documento…</option>${G.filter(x => x !== g && !x.discarded).map(x => `<option value="${x.id}">${range(x)} · ${esc(x.label)}</option>`).join('')}</select>` : ''}</div>`;
+  };
+  let nuevos = 0;
+  const quitar = (g, ps) => { g.pages = g.pages.filter(p => !ps.includes(p)); if (!g.pages.length) G.splice(G.indexOf(g), 1); };
+  const ordenar = () => G.sort((a, b) => a.pages[0] - b.pages[0]);
+  const proponer = async g => { // llena los campos vacíos de un documento armado a mano
+    const tipo = g.tipo;
+    try {
+      const r = await App.api(`/api/cargas/${carga.id}/proponer`, { body: { tipo, pages: g.pages } });
+      if (g.tipo !== tipo) return;
+      const escritos = Object.fromEntries(g.fields);
+      g.fields = r.fields.map(([c, v]) => [c, escritos[c] || v]); g.nota = r.nota; render();
+    } catch (err) {}
+  };
 
   const card = g => {
     const isSel = sel.g === g.id;
@@ -157,9 +182,11 @@ App.ready(async D => {
       </div>
       <div class="p-4 space-y-3">
         <div class="flex gap-2 flex-wrap">${g.pages.map(p => `<button data-p="${p}" class="relative w-11 h-14 bg-white border border-cg-20 overflow-hidden ${sel.p === p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><img src="${img(p, 220)}" class="w-full h-full object-cover object-top" alt="" loading="lazy"/><span class="absolute bottom-0 inset-x-0 bg-cg-100/70 text-white mono text-[9px] text-center">${p}</span></button>`).join('')}</div>
+        ${pageTools(g)}
         ${!g.tipo && !g.discarded ? `<div><label class="block text-xs text-cg-70 mb-1">El sistema no reconoció esta página. Asigna el tipo de documento:</label><select data-type="${g.id}" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${opts('')}</select>
           ${faltantes.length ? `<div class="mt-2 text-xs text-cg-70 flex gap-1.5"><span class="ms text-[15px] text-ib-60">lightbulb</span><span>Al expediente le falta: <strong>${faltantes.map(t => esc(t.nombre)).join(', ')}</strong>. ¿Es alguno de esos?</span></div>` : ''}</div>` : ''}
-        ${g.fields.length && !g.discarded ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.length % 2 && i === 0) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label><input data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? 'dd/mm/aaaa' : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/></div>`).join('')}
+        ${deFicha(g) && !g.discarded ? `<div class="text-xs bg-cg-10 p-3 flex items-center gap-1.5"><span class="ms text-[15px] text-ib-60">badge</span><span>De la ficha: <strong>${esc(e.nombre)}</strong> · <span class="mono">${esc(e.ci)}</span></span></div>` : ''}
+        ${g.fields.length && !g.discarded && !deFicha(g) ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.length % 2 && i === 0) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label><input data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? 'dd/mm/aaaa' : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/></div>`).join('')}
           ${esHijo(g.tipo) ? kidSelect(g) + `<div class="sm:col-span-2 text-xs bg-ib-10 p-2" data-kid="${g.id}">${kidInfo(g)}</div>` : ''}</div>` : ''}
         ${g.tipo === 'vida' && !g.discarded && !g.ok ? `<button data-addb="${g.id}" class="text-xs text-ib-60 hover:underline flex items-center gap-1"><span class="ms text-[15px]">add</span>Agregar beneficiario</button>` : ''}
         ${g.palabras && g.palabras.length && !g.discarded ? `<div class="text-[11px] text-cg-60">Palabras clave encontradas: ${g.palabras.map(p => `<span class="mono bg-cg-10 px-1">${esc(p)}</span>`).join(' ')}</div>` : ''}
@@ -201,13 +228,32 @@ App.ready(async D => {
       g.ok = true; App.toast(esHijo(g.tipo) ? 'Hijo confirmado' : 'Documento confirmado', 'ok', vacio ? `Ojo: «${vacio[0]}» quedó vacío.` : g.label); render(); return;
     }
     const ab = ev.target.closest('[data-addb]'); if (ab) { const g = G.find(x => x.id === ab.dataset.addb), n = g.fields.filter(f => /^Beneficiario \d/.test(f[0])).length; const k = g.fields.findIndex(f => f[0] === 'Beneficiarios'); if (k >= 0 && !g.fields[k][1].trim()) g.fields.splice(k, 1); const at = g.fields.reduce((a, f, i) => /^Beneficiario/.test(f[0]) ? i + 1 : a, 0); g.fields.splice(at, 0, [`Beneficiario ${n + 1}`, '']); render(); return; }
+    const sp = ev.target.closest('[data-sep]'); if (sp) {
+      const g = pageOf(sel.p), ps = sp.dataset.sep === 'una' ? [sel.p] : g.pages.filter(p => p >= sel.p);
+      quitar(g, ps);
+      const n = { id: `n${++nuevos}`, tipo: null, label: 'Página separada', pages: ps, conf: 0, fields: [], nota: 'Separada a mano. Elija qué documento es.', palabras: [], hijo: false, familiar_id: null, ok: false, discarded: false, manual: true };
+      G.push(n); ordenar(); sel = { g: n.id, p: ps[0] }; render();
+      App.toast(ps.length > 1 ? `Páginas ${ps[0]}–${ps[ps.length - 1]} separadas` : `Página ${ps[0]} separada`, 'ok', 'Ahora elija qué documento es.');
+      const el = document.querySelector(`[data-g="${n.id}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     const un = ev.target.closest('[data-undo]'); if (un) { G.find(x => x.id === un.dataset.undo).ok = false; render(); return; }
     const rs = ev.target.closest('[data-restore]'); if (rs) { const g = G.find(x => x.id === rs.dataset.restore); g.discarded = false; g.ok = false; render(); return; }
     if (ev.target.closest('select, input')) return;
     const c = ev.target.closest('[data-g]'); if (c && c.dataset.g !== sel.g) { sel.g = c.dataset.g; sel.p = G.find(x => x.id === sel.g).pages[0]; render(); }
   });
   document.addEventListener('change', ev => {
-    const fm = ev.target.closest('[data-fam]'); if (fm) { G.find(x => x.id === fm.dataset.fam).familiar_id = fm.value ? +fm.value : null; return; }
+    const fm = ev.target.closest('[data-fam]'); if (fm) {
+      const g = G.find(x => x.id === fm.dataset.fam), h = e.hijos.find(x => x.id === +fm.value);
+      g.familiar_id = h ? h.id : null;
+      if (h) g.fields.forEach(f => { const v = /nombre/i.test(f[0]) ? h.nombre : /nacimiento/i.test(f[0]) ? (h.nac ? String(h.nac).slice(0, 10).split('-').reverse().join('/') : '') : /cédula/i.test(f[0]) ? (h.ci || '') : ''; if (v) f[1] = v; });
+      render(); return;
+    }
+    const mv = ev.target.closest('[data-mover]'); if (mv) {
+      const d = G.find(x => x.id === mv.value); if (!d) return;
+      quitar(pageOf(sel.p), [sel.p]); d.pages.push(sel.p); d.pages.sort((a, b) => a - b); d.ok = false; ordenar();
+      sel = { g: d.id, p: sel.p }; App.toast(`Página ${sel.p} movida a ${d.label}`, 'ok'); render(); return;
+    }
     const s = ev.target.closest('[data-type]'); if (!s) return;
     const g = G.find(x => x.id === s.dataset.type), v = s.value;
     if (v === '__descartar') { g.discarded = true; g.ok = true; App.toast('Página descartada', 'info'); }
@@ -219,9 +265,10 @@ App.ready(async D => {
     }
     else if (v) {
       const antes = g.tipo; g.tipo = v; g.label = App.tipo(v).nombre;
-      if (antes !== v) { const viejos = Object.fromEntries(g.fields); g.fields = camposDe(v).map(([c]) => [c, viejos[c] || '']); }
-      g.ok = !g.fields.some(f => !f[1]) && !esHijo(v);
-      if (!antes) App.toast(`Página asignada como ${App.tipo(v).nombre}`, 'ok', faltantes.some(t => t.key === v) ? 'Se completa un documento que faltaba en el expediente.' : '');
+      if (antes !== v) { const viejos = Object.fromEntries(g.fields), ficha = v === 'cedula' ? { 'Nombre': e.nombre, 'Cédula': e.ci } : {}; g.fields = camposDe(v).map(([c]) => [c, ficha[c] || viejos[c] || '']); }
+      g.ok = !g.manual && !g.fields.some(f => !f[1]) && !esHijo(v);
+      if (antes !== v) { g.nota = ''; proponer(g); }
+      if (!antes && !g.manual) App.toast(`Página asignada como ${App.tipo(v).nombre}`, 'ok', faltantes.some(t => t.key === v) ? 'Se completa un documento que faltaba en el expediente.' : '');
     }
     sel = { g: g.id, p: g.pages[0] }; render();
   });

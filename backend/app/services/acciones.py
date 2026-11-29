@@ -24,7 +24,7 @@ def fecha_documento(datos: dict) -> date:
     return f
 
 
-def registrar_desde_pdf(db: Session, emp: Empleado, fecha: date, origen: list[tuple[Path, int]], nombre_archivo: str) -> Accion:
+def registrar_desde_pdf(db: Session, emp: Empleado, fecha: date, origen: list[tuple], nombre_archivo: str) -> Accion:
     """origen: páginas [(pdf, índice)]. Vacío = registro sin PDF."""
     lote = None
     if origen:

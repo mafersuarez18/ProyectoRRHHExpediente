@@ -134,7 +134,7 @@ def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual))
 # ---------------- Cargas (PDF escaneados de un expediente) ----------------
 
 def carga_dict(c: Carga, con_texto: bool = False) -> dict:
-    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k not in ("texto", "carnet", "tabla")} for p in c.paginas]
+    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k not in ("texto", "carnet", "tabla", "numero")} for p in c.paginas]
     return {"id": c.id, "empleado_id": c.empleado_id, "estado": c.estado, "archivos": [{k: a[k] for k in ("nombre", "paginas", "bytes")} for a in c.archivos],
             "paginas": paginas, "grupos": c.grupos, "total_paginas": c.total_paginas, "procesadas": c.procesadas,
             "error": c.error, "ocr": pdf.ocr_disponible(), "creado": c.creado.isoformat() if c.creado else None}
@@ -240,9 +240,10 @@ def asignar_empleado(carga_id: int, body: AsignarEmpleado, db: Session = Depends
 @router.get("/cargas/{carga_id}/pagina/{n}.png")
 def png_carga(carga_id: int, n: int, ancho: int = 900, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     c = _carga(db, carga_id)
-    ref = None
+    ref, giro = None, 0
     if c.paginas and 1 <= n <= len(c.paginas):
         ref = (c.archivos[c.paginas[n - 1]["archivo"]]["ruta"], c.paginas[n - 1]["indice"])
+        giro = c.paginas[n - 1].get("giro", 0)
     else:  # aún procesando: calcular a partir de los archivos
         base = 0
         for a in c.archivos:
@@ -252,11 +253,26 @@ def png_carga(carga_id: int, n: int, ancho: int = 900, db: Session = Depends(get
             base += a["paginas"]
     if not ref:
         raise HTTPException(404, "Página inexistente")
-    cache = STORAGE_DIR / "cache" / f"carga{c.id}_{n}_{ancho}.png"
+    cache = STORAGE_DIR / "cache" / f"carga{c.id}_{n}_{ancho}{f'_g{giro}' if giro else ''}.png"
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(pdf.render_png(STORAGE_DIR / ref[0], ref[1], min(ancho, 1600)))
+        cache.write_bytes(pdf.render_png(STORAGE_DIR / ref[0], ref[1], min(ancho, 1600), giro))
     return FileResponse(cache, media_type="image/png")
+
+
+class PropuestaIn(BaseModel):
+    tipo: str
+    pages: list[int]
+
+
+@router.post("/cargas/{carga_id}/proponer")
+def proponer_documento(carga_id: int, body: PropuestaIn, db: Session = Depends(get_db), _: Usuario = Depends(puede_editar)):
+    """Llena los datos de un documento cuyas páginas se separaron o movieron en la revisión. No guarda nada."""
+    c = _carga(db, carga_id)
+    t = db.query(TipoDocumento).filter_by(key=body.tipo).first()
+    if not t or not body.pages or not all(1 <= n <= len(c.paginas or []) for n in body.pages):
+        raise HTTPException(400, "Tipo o páginas no válidos")
+    return svc.proponer(db, c, t, body.pages)
 
 
 class GrupoIn(BaseModel):

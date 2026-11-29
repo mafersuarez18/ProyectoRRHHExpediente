@@ -43,8 +43,22 @@ def contar_paginas(ruta: Path) -> int:
     return len(PdfReader(str(ruta)).pages)
 
 
+GIRO_SEGURO = 5  # confianza mínima de Tesseract para enderezar una página sola
+
+
+def giro_pagina(imagen) -> int:
+    """Grados (en el sentido del reloj) que hay que girar una página escaneada para que quede derecha. 0 si no es seguro."""
+    import pytesseract
+    try:
+        chica = imagen.convert("L").resize((imagen.width * 2 // 3, imagen.height * 2 // 3))
+        o = pytesseract.image_to_osd(chica, output_type=pytesseract.Output.DICT)
+        return o["rotate"] % 360 if o["orientation_conf"] >= GIRO_SEGURO else 0
+    except Exception:  # noqa: BLE001 (muy poco texto para saberlo)
+        return 0
+
+
 def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
-    """Devuelve [{indice, texto, ocr}] por página. Usa OCR solo si la página no trae texto."""
+    """Devuelve [{indice, texto, ocr, giro}] por página. Usa OCR solo si la página no trae texto; si está girada, la endereza antes."""
     salida = []
     with _PDFIUM:
         doc = pdfium.PdfDocument(str(ruta))
@@ -61,21 +75,42 @@ def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
                     imagen = pagina.render(scale=300 / 72).to_pil()
             finally:
                 pdf.close()
-        usado_ocr = False
+        usado_ocr, giro = False, 0
         if imagen is not None:  # el OCR corre fuera del candado (es lo más lento)
             import pytesseract
+            giro = giro_pagina(imagen)
+            if giro:
+                imagen = imagen.rotate(-giro, expand=True, fillcolor="white")
             try:
                 texto = pytesseract.image_to_string(imagen, lang=OCR_LANG)
             except pytesseract.TesseractError:
                 texto = pytesseract.image_to_string(imagen)  # sin paquete de idioma español
             usado_ocr = True
-        salida.append({"indice": i, "texto": texto, "ocr": usado_ocr})
+        salida.append({"indice": i, "texto": texto, "ocr": usado_ocr, "giro": giro})
         if al_avanzar:
             al_avanzar(i + 1)
     return salida
 
 
-def leer_carnet(ruta: Path, indice: int) -> dict:
+def buscar_carnet(ruta: Path, indice: int) -> dict | None:
+    """Página con poco texto: ¿es una cédula, quizá girada? {"giro", "texto", "numero"} o None."""
+    if not ocr_disponible():
+        return None
+    from .cedula_ocr import mejor_giro
+    try:
+        with _PDFIUM:
+            doc = pdfium.PdfDocument(str(ruta))
+            try:
+                imagen = doc[indice].render(scale=400 / 72).to_pil()
+            finally:
+                doc.close()
+        return mejor_giro(imagen)
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo buscar un carnet en la página")
+        return None
+
+
+def leer_carnet(ruta: Path, indice: int, giro: int = 0) -> dict:
     """Lectura reforzada de una cédula escaneada. {} si no hay OCR o falla (nunca detiene la carga)."""
     if not ocr_disponible():
         return {}
@@ -87,13 +122,13 @@ def leer_carnet(ruta: Path, indice: int) -> dict:
                 imagen = doc[indice].render(scale=400 / 72).to_pil()
             finally:
                 doc.close()
-        return leer(imagen)
+        return leer(imagen.rotate(-giro, expand=True, fillcolor="white") if giro else imagen)
     except Exception:  # noqa: BLE001
         log.exception("No se pudo reforzar la lectura de la cédula")
         return {}
 
 
-def leer_tabla_seguro(ruta: Path, indice: int) -> dict | None:
+def leer_tabla_seguro(ruta: Path, indice: int, giro: int = 0) -> dict | None:
     """Tabla de beneficiarios/familiares de una planilla de seguro escaneada (nunca detiene la carga)."""
     if not ocr_disponible():
         return None
@@ -105,18 +140,19 @@ def leer_tabla_seguro(ruta: Path, indice: int) -> dict | None:
                 imagen = doc[indice].render(scale=PPP / 72).to_pil()
             finally:
                 doc.close()
-        return leer(imagen)
+        return leer(imagen.rotate(-giro, expand=True, fillcolor="white") if giro else imagen)
     except Exception:  # noqa: BLE001
         log.exception("No se pudo leer la tabla del seguro")
         return None
 
 
-def render_png(ruta: Path, indice: int, ancho: int = 900) -> bytes:
+def render_png(ruta: Path, indice: int, ancho: int = 900, giro: int = 0) -> bytes:
     with _PDFIUM:
         pdf = pdfium.PdfDocument(str(ruta))
         try:
             pagina = pdf[indice]
-            imagen = pagina.render(scale=ancho / pagina.get_width()).to_pil()
+            lado = pagina.get_height() if giro in (90, 270) else pagina.get_width()
+            imagen = pagina.render(scale=ancho / lado, rotation=giro).to_pil()
         finally:
             pdf.close()
     buf = io.BytesIO()
@@ -124,14 +160,16 @@ def render_png(ruta: Path, indice: int, ancho: int = 900) -> bytes:
     return buf.getvalue()
 
 
-def extraer_paginas(origen: list[tuple[Path, int]], destino: Path) -> None:
-    """Crea un PDF nuevo con las páginas indicadas [(archivo, indice), ...] en ese orden."""
+def extraer_paginas(origen: list[tuple], destino: Path) -> None:
+    """Crea un PDF nuevo con las páginas indicadas [(archivo, indice), ...] en ese orden. Un tercer dato es el giro para enderezarla."""
     escritor = PdfWriter()
     lectores: dict[Path, PdfReader] = {}
-    for ruta, indice in origen:
+    for ruta, indice, *giro in origen:
         if ruta not in lectores:
             lectores[ruta] = PdfReader(str(ruta))
-        escritor.add_page(lectores[ruta].pages[indice])
+        hoja = escritor.add_page(lectores[ruta].pages[indice])
+        if giro and giro[0]:
+            hoja.rotate(giro[0])
     destino.parent.mkdir(parents=True, exist_ok=True)
     with open(destino, "wb") as f:
         escritor.write(f)

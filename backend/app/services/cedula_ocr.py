@@ -128,3 +128,34 @@ def leer(im: Image.Image) -> dict:
     nac, segura = _votar_fecha([r for m in (0.035, 0.045, 0.055, 0.065) for r in _leer(renglon(yf, xa, xb, m), "0123456789/")])
     return {"apellidos": _votar_nombre(_leer(renglon(ya, x0, x1), LETRAS + " ")), "nombres": _votar_nombre(_leer(renglon(yo, x0, x1), LETRAS + " ")),
             "nacimiento": nac, "nacimiento_segura": segura}
+
+
+def mejor_giro(im: Image.Image) -> dict | None:
+    """Busca un carnet en las cuatro posiciones de la página (im a 400 ppp). La palabra VENEZOLANO es su señal más firme."""
+    import pytesseract
+    im = ImageOps.grayscale(im)
+    chica = im.resize((im.width * 3 // 4, im.height * 3 // 4), Image.LANCZOS)
+
+    def senal(caso):
+        g, v = caso
+        texto = pytesseract.image_to_string(v.rotate(-g, expand=True, fillcolor=255) if g else v, lang=OCR_LANG, config="--psm 11")
+        return max([_parecido(p, "VENEZOLANO") for p in re.findall(r"[A-Z]{7,}", texto.upper())] + [0]), g, texto
+
+    with ThreadPoolExecutor(4) as hilos:
+        for v in (chica.filter(ImageFilter.GaussianBlur(1.1)), chica):
+            nota, g, texto = max(hilos.map(senal, [(g, v) for g in (0, 90, 270, 180)]), key=lambda x: x[0])
+            if nota >= 0.77:
+                break
+    if nota < 0.77:
+        return None
+    v = im.rotate(-g, expand=True, fillcolor=255) if g else im
+    a, numero = _anclas(v), ""
+    if "numero" in a:
+        x0, y0, x1, y1 = a["numero"]
+        alto = y1 - y0
+        crudos = [re.sub(r"\D", "", r) for r, _ in _leer(v.crop((x0 - alto // 2, y0 - alto // 3, x1 + alto // 2, y1 + alto // 3)), "0123456789.V-")]
+        crudos = [r for r in crudos if 7 <= len(r) <= 8]
+        if crudos:
+            r, n = Counter(crudos).most_common(1)[0]
+            numero = "V-" + f"{int(r):,}".replace(",", ".") if n >= max(2, len(crudos) / 2) else ""
+    return {"giro": g, "texto": texto, "numero": numero}

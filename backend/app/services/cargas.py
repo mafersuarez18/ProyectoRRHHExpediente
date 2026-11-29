@@ -8,7 +8,7 @@ from ..config import STORAGE_DIR, UMBRAL_CONFIANZA
 from ..db import SessionLocal
 from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
 from . import pdf
-from .clasificador import _por_etiqueta, cedulas, clasificar, extraer_datos, formato_cedula, parece_cedula, similitud
+from .clasificador import _por_etiqueta, cedulas, clasificar, en_titulo, extraer_datos, formato_cedula, parece_cedula, puntuar, similitud
 from .acciones import fecha_documento, registrar_desde_pdf
 from .autollenado import completar, es_planilla_seguro
 from .identidad import nombre_en_cedula
@@ -28,7 +28,8 @@ def origen_paginas(paginas_carga: list[dict], numeros: list[int]) -> str:
         por_archivo.setdefault(p["archivo"], []).append(p["indice"] + 1)
     partes = []
     for a, ps in por_archivo.items():
-        rango = f"{ps[0]}" if len(ps) == 1 else f"{ps[0]}–{ps[-1]}"
+        seguidas = ps == list(range(ps[0], ps[0] + len(ps)))
+        rango = f"{ps[0]}" if len(ps) == 1 else f"{ps[0]}–{ps[-1]}" if seguidas else ", ".join(map(str, ps))
         partes.append(f"PDF {a + 1} · pág. {rango}")
     return " + ".join(partes)
 
@@ -112,24 +113,69 @@ def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
     carga.paginas, carga.grupos = paginas, grupos
 
 
+POCO_TEXTO = 400  # menos que esto, la página puede ser un carnet
+
+
+def marcar_carnet(pagina: dict, ruta: Path, tipos: list[dict]) -> None:
+    """Páginas escaneadas casi sin texto que no se reconocen a la primera: ¿son una cédula, quizá girada?"""
+    texto = pagina["texto"]
+    if not pagina["ocr"] or len(texto) >= POCO_TEXTO or parece_cedula(texto):
+        return
+    ranking = puntuar(texto, tipos)
+    if ranking and (len(ranking[0][1]) > 1 or en_titulo(texto, ranking[0][1])):
+        return
+    r = pdf.buscar_carnet(ruta, pagina["indice"])
+    if r:
+        texto = f"{r['numero']}\n{r['texto']}" if r["numero"] else r["texto"]
+        pagina.update(texto=texto[:6000], chars=len(texto.strip()), giro=r["giro"], es_cedula=True, numero=r["numero"])
+
+
+def origen_pdf(paginas: list[dict], rutas: list[Path], numeros: list[int]) -> list[tuple]:
+    """[(pdf, índice, giro)] para separar esas páginas, ya derechas."""
+    return [(rutas[p["archivo"]], p["indice"], p.get("giro", 0)) for p in (paginas[n - 1] for n in numeros)]
+
+
+def proponer(db, carga: Carga, tipo: TipoDocumento, numeros: list[int]) -> dict:
+    """Datos de un documento armado a mano en la revisión (páginas separadas o movidas)."""
+    emp = db.get(Empleado, carga.empleado_id) if carga.empleado_id else None
+    cedula = emp.cedula if emp else ""
+    paginas = carga.paginas
+    texto = "\n".join(paginas[n - 1]["texto"] for n in numeros)
+    hijo = tipo.regla == "por_hijo"
+    campos = extraer_datos(texto, tipo_dict(tipo)["extraer"], cedula)
+    ci = next((x for x in cedulas(texto) if x != cedula), "")
+    if hijo:
+        campos.append(["Cédula del hijo", ci])
+    elif tipo.key == CEDULA_CONYUGE:
+        for f in campos:
+            if f[0] == "Cédula del cónyuge" and not f[1]:
+                f[1] = ci
+    nuevo = {"tipo": tipo.key, "pages": numeros, "fields": campos, "nota": "No se pudo leer", "hijo": hijo, "familiar_id": None, "manual": True}
+    otros = [{**g, "fields": [list(f) for f in g["fields"]], "pages": [n for n in g["pages"] if n not in numeros]} for g in carga.grupos]
+    completar([nuevo, *[g for g in otros if g["pages"]]], paginas, emp)
+    return {"fields": nuevo["fields"], "nota": nuevo["nota"]}
+
+
 def procesar_carga(carga_id: int) -> None:
     db = SessionLocal()
     try:
         carga = db.get(Carga, carga_id)
         paginas, offset = [], 0
+        palabras = [{"key": t.key, "palabras_clave": tipo_dict(t)["keywords"]} for t in db.query(TipoDocumento).filter_by(activo=True)]
         for a, arch in enumerate(carga.archivos):
             def avance(n, base=offset):
                 carga.procesadas = base + n
                 db.commit()
             for p in pdf.texto_paginas(STORAGE_DIR / arch["ruta"], avance):
                 paginas.append({"n": len(paginas) + 1, "archivo": a, "indice": p["indice"],
-                                "chars": len(p["texto"].strip()), "ocr": p["ocr"], "texto": p["texto"][:6000]})
+                                "chars": len(p["texto"].strip()), "ocr": p["ocr"], "giro": p.get("giro", 0), "texto": p["texto"][:6000]})
                 if p["ocr"] and es_planilla_seguro(p["texto"]):
-                    tabla = pdf.leer_tabla_seguro(STORAGE_DIR / arch["ruta"], p["indice"])
+                    tabla = pdf.leer_tabla_seguro(STORAGE_DIR / arch["ruta"], p["indice"], p.get("giro", 0))
                     if tabla:
                         paginas[-1]["tabla"] = tabla
-                if p["ocr"] and parece_cedula(p["texto"]):
-                    paginas[-1]["carnet"] = pdf.leer_carnet(STORAGE_DIR / arch["ruta"], p["indice"])
+                marcar_carnet(paginas[-1], STORAGE_DIR / arch["ruta"], palabras)
+                if p["ocr"] and (parece_cedula(p["texto"]) or paginas[-1].get("es_cedula")):
+                    paginas[-1]["carnet"] = pdf.leer_carnet(STORAGE_DIR / arch["ruta"], p["indice"], paginas[-1].get("giro", 0))
             offset += arch["paginas"]
 
         armar_grupos(db, carga, paginas)
@@ -199,7 +245,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
             db.add(c)
             db.flush()
             ruta = Path("complementos") / emp.id / f"{c.id:06d}.pdf"
-            pdf.extraer_paginas([(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]], STORAGE_DIR / ruta)
+            pdf.extraer_paginas(origen_pdf(carga.paginas, rutas, g["pages"]), STORAGE_DIR / ruta)
             c.archivo, c.bytes = ruta.as_posix(), (STORAGE_DIR / ruta).stat().st_size
             complementos += 1
             continue
@@ -208,7 +254,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         confirmado = bool(g.get("confirmado")) and tipo is not None
 
         if confirmado and tipo.key == ACCIONES:  # no va al checklist: se guarda en su año
-            registrar_desde_pdf(db, emp, fecha_documento(datos), [(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]],
+            registrar_desde_pdf(db, emp, fecha_documento(datos), origen_pdf(carga.paginas, rutas, g["pages"]),
                                 f"{origen_paginas(carga.paginas, g['pages'])} (carga {carga.id})")
             acciones += 1
             continue
@@ -239,7 +285,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         if confirmado and (tipo.regla == "casado" or tipo.key == CEDULA_CONYUGE):
             aplicar_conyuge(db, emp, datos, completar=tipo.key == CEDULA_CONYUGE)
 
-        paginas = [(rutas[carga.paginas[n - 1]["archivo"]], carga.paginas[n - 1]["indice"]) for n in g["pages"]]
+        paginas = origen_pdf(carga.paginas, rutas, g["pages"])
         doc = Documento(empleado_id=emp.id, tipo_key=tipo.key if tipo else None, familiar_id=familiar_id,
                         carga_id=carga.id, confianza=int(g.get("conf") or 0), datos=datos, paginas=len(paginas),
                         origen=origen_paginas(carga.paginas, g["pages"]))
