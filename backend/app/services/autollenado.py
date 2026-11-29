@@ -4,6 +4,7 @@ Nunca reemplaza un dato leído en el propio documento (salvo los de una cédula 
 siempre deja dicho en la nota qué se completó y de dónde salió, para que la persona lo verifique al confirmar.
 """
 import re
+from datetime import date, timedelta
 
 from .clasificador import cedulas, fechas, normalizar, similitud
 
@@ -98,14 +99,54 @@ def datos_por_cedula(ci: str, textos: list[str], personas: list[dict] = ()) -> d
     return sal
 
 
+NUMEROS = {n: i for i, n in enumerate("cero un dos tres cuatro cinco seis siete ocho nueve diez once doce".split())} | {
+    "uno": 1, "una": 1, "quince": 15, "dieciocho": 18, "veinte": 20, "veinticuatro": 24, "treinta": 30, "noventa": 90}
+
+
+def _fecha(dmy: str) -> date | None:
+    try:
+        return date(int(dmy[6:]), int(dmy[3:5]), int(dmy[:2]))
+    except ValueError:
+        return None
+
+
+def fecha_fin(plano: str, inicio: str) -> str:
+    """Vencimiento de un contrato a tiempo determinado: la fecha escrita o, si solo dice el lapso, inicio + lapso."""
+    ini = _fecha(inicio) if inicio else None
+    for m in re.finditer(r"\b(?:hasta|culmin\w+|finaliz\w+|termin\w+|venc\w+|conclu\w+)\b", plano, re.I):
+        for pos, f in fechas(plano[m.end():m.end() + 70]):
+            d = _fecha(f)
+            if d and pos <= 35 and (ini is None or d > ini):
+                return f
+    m = re.search(r"\b(?:lapso|per[ií]odo|duraci[oó]n|plazo|vigencia|t[eé]rmino)\b[^.;]{0,40}?\b(?:(\d{1,3})|([a-z]+)\s*(?:\(\s*(\d{1,3})\s*\))?)\s+(d[ií]as|mes(?:es)?|a[ñn]os?)\b", plano, re.I)
+    if not m or not ini:
+        return ""
+    n = int(m.group(1) or m.group(3) or NUMEROS.get((m.group(2) or "").lower(), 0))
+    if not n:
+        return ""
+    unidad = m.group(4).lower()
+    if unidad.startswith("d"):
+        fin = ini + timedelta(days=n - 1)
+    else:
+        meses = ini.year * 12 + ini.month - 1 + n * (12 if unidad.startswith("a") else 1)
+        dia = ini.day
+        while True:
+            try:
+                fin = date(meses // 12, meses % 12 + 1, dia) - timedelta(days=1)
+                break
+            except ValueError:  # 31 de un mes que no lo tiene
+                dia -= 1
+    return fin.strftime("%d/%m/%Y")
+
+
 def datos_contrato(texto: str) -> dict:
     plano = re.sub(r"\s+", " ", texto)
     norm = normalizar(texto)
-    sal = {"Tipo de contrato": "", "Cargo": "", "Fecha de inicio": "", "Dirección": ""}
-    if "tiempo indeterminado" in norm:
-        sal["Tipo de contrato"] = "Tiempo indeterminado"
-    elif "tiempo determinado" in norm:
-        sal["Tipo de contrato"] = "Tiempo determinado"
+    sal = {"Tipo de contrato": "", "Cargo": "", "Fecha de inicio": "", "Fecha de fin": "", "Dirección": ""}
+    # el título o la primera mención manda: uno a tiempo determinado suele decir después "no se convertirá en tiempo indeterminado"
+    ind, det = norm.find("tiempo indeterminado"), norm.find("tiempo determinado")
+    if ind >= 0 or det >= 0:
+        sal["Tipo de contrato"] = "Tiempo indeterminado" if det < 0 or 0 <= ind < det else "Tiempo determinado"
     m = re.search(r"\bcargo\s+de\s*:?\s*[\"“']?([A-Za-zÁÉÍÓÚÑáéíóúñ][^.;,:\"”\d]{3,70}?)\s*[\"”']?\s*[.;,]", plano, re.I)
     if m and not re.search(r"confianza|direccion|la compa", normalizar(m.group(1))):
         sal["Cargo"] = titulo(m.group(1))
@@ -113,6 +154,8 @@ def datos_contrato(texto: str) -> dict:
     f = fechas(plano[m.end():m.end() + 40]) if m else []
     if f and f[0][0] <= 5:
         sal["Fecha de inicio"] = f[0][1]
+    if sal["Tipo de contrato"] == "Tiempo determinado":
+        sal["Fecha de fin"] = fecha_fin(plano, sal["Fecha de inicio"])
     m = re.search(r"direcci[oó]n\s+de\s+habitaci[oó]n\s+en\s*:?\s*(.{8,200}?)\s*,?\s+y\s+titular", plano, re.I)
     if m:
         sal["Dirección"] = m.group(1).strip(" ,.")[:160]
@@ -167,6 +210,7 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
     for g in grupos:
         campos = {f[0]: f for f in g["fields"]}
         puestos: list[str] = []
+        sin_fin = False  # los contratos a tiempo indeterminado no vencen
         dudas: list[str] = []
 
         def poner(campo, valor, fuente, reemplazar=False):
@@ -193,6 +237,12 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             for campo in ("Tipo de contrato", "Fecha de inicio"):
                 poner(campo, info["contrato"][campo], "texto del contrato")
             poner("Fecha de inicio", info["firma"], "fecha de firma del contrato")
+            tipo_c = normalizar((campos.get("Tipo de contrato") or ["", ""])[1])
+            if "determinado" in tipo_c and "indeterminado" not in tipo_c:
+                fin = info["contrato"]["Fecha de fin"] or fecha_fin(re.sub(r"\s+", " ", texto), (campos.get("Fecha de inicio") or ["", ""])[1])
+                poner("Fecha de fin", fin, "texto del contrato")
+            else:
+                sin_fin = True
             poner("Cargo", info["cargo_riesgos"], "notificación de riesgos")
             poner("Cargo", info["ocupacion"], "ocupación en el seguro de vida")
             puesto = (campos.get("Cargo") or ["", ""])[1]
@@ -273,7 +323,7 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             if len(candidatos) == 1:
                 poner("Fecha de nacimiento", candidatos[0]["nacimiento"], "seguro de vida")
 
-        vacios = [c for c, f in campos.items() if not f[1]]
+        vacios = [c for c, f in campos.items() if not f[1] and not (c == "Fecha de fin" and sin_fin)]
         nota = g["nota"]
         if nota.startswith("No se pudo leer"):
             nota = f"No se pudo leer: {', '.join(vacios)}." if vacios else ""

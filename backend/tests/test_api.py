@@ -34,7 +34,10 @@ def test_carga_y_confirmacion_completa_el_expediente(client, ejemplos):
     grupos = [dict(g, confirmado=True) for g in carga["grupos"]]
     grupos[-1].update(tipo="rutagrama", fields=[["Dirección", "Caracas"]])
     r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
-    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0, "acciones": 0}
+    assert r.status_code == 409 and "Contrato de trabajo" in r.json()["detail"]  # ya existen: hay que decidir
+    grupos = [dict(g, repetido="reemplazar") for g in grupos]
+    r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
+    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0, "acciones": 0, "conservados": 0}
 
     maria = _emp(client, "IBM-0482")
     assert maria["pct"] == 100
@@ -187,7 +190,7 @@ def test_cedula_de_familiar_no_se_toma_como_del_empleado(client, tmp_path):
     assert g[2]["conf"] <= 60 and "cónyuge" in g[2]["nota"]
     # al confirmar, la cédula queda guardada en el hijo
     grupos = [dict(x, confirmado=True) for x in g]
-    client.post(f"/api/cargas/{r.json()['id']}/confirmar", json={"grupos": grupos})
+    client.post(f"/api/cargas/{r.json()['id']}/confirmar", json={"grupos": [dict(g, repetido="reemplazar") for g in grupos]})
     sofia = next(h for h in client.get("/api/empleados/IBM-0482").json()["hijos"] if h["id"] == hijo["familiar_id"])
     assert sofia["ci"] == "V-31.222.333"
 
@@ -432,3 +435,68 @@ def test_paginas_separadas_a_mano_se_llenan_con_la_ficha(client, ejemplos):
     assert any(f[0] == "Cédula del hijo" for f in client.post(f"/api/cargas/{cid}/proponer", json={"tipo": "hijos", "pages": [1]}).json()["fields"])
     assert client.post(f"/api/cargas/{cid}/proponer", json={"tipo": "cedula", "pages": [99]}).status_code == 400
     client.delete(f"/api/cargas/{cid}")
+
+
+def _contrato(tmp_path, client, emp, texto, nombre="c.pdf"):
+    from fpdf import FPDF
+    d = FPDF(); d.add_page(); d.set_font("Helvetica", size=12); d.multi_cell(0, 8, "CONTRATO DE TRABAJO\n" + texto); d.output(str(tmp_path / nombre))
+    return _subir(client, tmp_path / nombre, empleado_id=emp)
+
+
+def test_contrato_determinado_se_renueva_con_historial(client, tmp_path):
+    e = client.post("/api/empleados", json={"id": "IBM-7001", "nombre": "Lia Sol Rey", "cedula": "V-12.321.321"}).json()
+    ver = lambda: _emp(client, e["id"])
+    c1 = _contrato(tmp_path, client, e["id"], "por tiempo determinado, que no se convertira en tiempo indeterminado. El trabajador comenzara a prestar servicios el dia 01/02/2023 por un lapso de doce (12) meses.")
+    g = c1["grupos"][0]
+    assert dict(g["fields"])["Tipo de contrato"] == "Tiempo determinado" and dict(g["fields"])["Fecha de fin"] == "31/01/2024"
+    client.post(f"/api/cargas/{c1['id']}/confirmar", json={"grupos": [dict(g, confirmado=True)]})
+    v = ver()
+    assert v["contrato"]["vencido"] and v["cells"]["contrato"] == "falta" and [a["titulo"] for a in v["alertas"]] == ["Contrato vencido"]
+    viejo = v["contrato"]["documento"]
+
+    c2 = _contrato(tmp_path, client, e["id"], "por tiempo determinado. El trabajador comenzara a prestar servicios el dia 01/02/2024, hasta el dia 31/01/2099.", "c2.pdf")
+    g = dict(c2["grupos"][0], confirmado=True)
+    assert dict(g["fields"])["Fecha de fin"] == "31/01/2099" and not c2["repetida"]
+    assert client.post(f"/api/cargas/{c2['id']}/confirmar", json={"grupos": [g]}).status_code == 409
+    assert client.post(f"/api/cargas/{c2['id']}/confirmar", json={"grupos": [dict(g, repetido="historial")]}).json()["creados"] == 1
+    v = ver()
+    assert v["cells"]["contrato"] == "ok" and not v["contrato"]["vencido"] and v["alertas"] == [] and v["contrato"]["documento"] != viejo
+    estados = {d["id"]: d["estado"] for d in client.get(f"/api/empleados/{e['id']}/documentos").json()}
+    assert estados == {viejo: "historico", v["contrato"]["documento"]: "ok"}
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/empleados/{e['id']}/expediente.zip").content)).namelist()
+    assert len([n for n in z if "Historial de contratos/" in n]) == 1
+
+    # un indeterminado reemplaza sin historial; pero el determinado vigente sí pasa al historial si se dice que es renovación
+    c3 = _contrato(tmp_path, client, e["id"], "por tiempo indeterminado. El trabajador comenzara a prestar servicios el dia 01/02/2025.", "c3.pdf")
+    g = dict(c3["grupos"][0], confirmado=True)
+    assert "Fecha de fin" not in g["nota"].split("Completado")[0]
+    client.post(f"/api/cargas/{c3['id']}/confirmar", json={"grupos": [dict(g, repetido="historial")]})
+    assert sorted(d["estado"] for d in client.get(f"/api/empleados/{e['id']}/documentos").json()) == ["historico", "historico", "ok"]
+    assert ver()["contrato"] is None  # los indeterminados no vencen
+
+    c4 = _subir(client, tmp_path / "c3.pdf", empleado_id=e["id"])
+    g = dict(c4["grupos"][0], confirmado=True)
+    assert [x["carga"] for x in c4["repetida"]] == [c3["id"]]  # el mismo archivo
+    assert client.post(f"/api/cargas/{c4['id']}/confirmar", json={"grupos": [dict(g, repetido="historial")]}).status_code == 409  # solo a tiempo determinado
+    r = client.post(f"/api/cargas/{c4['id']}/confirmar", json={"grupos": [dict(g, repetido="conservar")]}).json()
+    assert r["creados"] == 0 and r["conservados"] == 1
+    assert sorted(d["estado"] for d in client.get(f"/api/empleados/{e['id']}/documentos").json()) == ["historico", "historico", "ok"]
+
+
+def test_documento_repetido_en_la_bandeja_pregunta(client, tmp_path):
+    e = client.post("/api/empleados", json={"id": "IBM-7002", "nombre": "Leo Luz Paz", "cedula": "V-13.321.321"}).json()
+    for i, confirmado in enumerate((True, False, False)):
+        c = _contrato(tmp_path, client, e["id"], f"por tiempo indeterminado. Ejemplar {i}", f"b{i}.pdf")
+        assert client.post(f"/api/cargas/{c['id']}/confirmar", json={"grupos": [dict(c["grupos"][0], confirmado=confirmado)]}).status_code == 200
+    lista = lambda: client.get(f"/api/empleados/{e['id']}/documentos").json()
+    p1, p2 = [d["id"] for d in lista() if d["estado"] == "rev"]
+    r = client.post(f"/api/documentos/{p1}/validar", json={})
+    assert r.status_code == 409 and len(r.json()["detail"]["existentes"]) == 1 and r.json()["detail"]["historial"] is False
+    assert client.post(f"/api/documentos/{p1}/validar", json={"repetido": "conservar"}).json()["estado"] == "descartado"
+    assert client.post(f"/api/documentos/{p2}/validar", json={"repetido": "reemplazar"}).json()["estado"] == "ok"
+    assert sorted((d["id"] == p2, d["estado"]) for d in lista()) == [(False, "reemplazado"), (True, "ok")]
+    assert client.patch(f"/api/documentos/{p2}/datos", json={"datos": {"Fecha de fin": "40/01/2020"}}).status_code == 400
+    client.patch(f"/api/documentos/{p2}/datos", json={"datos": {"Tipo de contrato": "Tiempo determinado", "Fecha de fin": "01/01/2020"}})
+    assert _emp(client, e["id"])["contrato"]["vencido"]

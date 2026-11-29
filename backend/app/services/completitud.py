@@ -27,8 +27,41 @@ def es_casado(e: Empleado) -> bool:
             or any(f.parentesco == "conyuge" for f in e.familiares) or tiene_cedula_conyuge(e))
 
 
+DIAS_AVISO = 30  # con cuánto tiempo se avisa que vence un contrato
+
+
+def estado_contrato(e: Empleado) -> dict | None:
+    """Contrato vigente a tiempo determinado: cuándo vence. None si no hay o no vence."""
+    from .repetidos import contrato_vigente, es_determinado, fecha
+    d = contrato_vigente(e)
+    if not d or not es_determinado(d.datos):
+        return None
+    fin = fecha(d.datos, "Fecha de fin")
+    dias = (fin - date.today()).days if fin else None
+    return {"documento": d.id, "fin": iso(fin), "dias": dias, "vencido": dias is not None and dias < 0}
+
+
+def alertas_contrato(e: Empleado) -> list[dict]:
+    c = estado_contrato(e)
+    if not c or (e.estado or "").lower().startswith("egresad"):
+        return []
+    base = {"clave": "contrato", "tipo": "contrato"}
+    if c["fin"] is None:
+        return [{**base, "titulo": "Contrato sin fecha de fin", "detalle": "El contrato es a tiempo determinado, pero no se sabe cuándo vence. Indíquelo en «Datos del contrato»."}]
+    f = date.fromisoformat(c["fin"]).strftime("%d/%m/%Y")
+    if c["vencido"]:
+        return [{**base, "titulo": "Contrato vencido", "detalle": f"El contrato a tiempo determinado venció el {f}. Suba la renovación: el anterior quedará en el historial."}]
+    if c["dias"] <= DIAS_AVISO:
+        return [{**base, "titulo": "Contrato por vencer", "detalle": f"El contrato a tiempo determinado vence el {f} (en {c['dias']} días)."}]
+    return []
+
+
 def alertas(e: Empleado, cells: dict, tipos: list[TipoDocumento]) -> list[dict]:
-    """Soportes que hay que solicitar al empleado."""
+    """Soportes que hay que solicitar al empleado y contratos por renovar."""
+    return alertas_contrato(e) + alertas_acta(e, cells, tipos)
+
+
+def alertas_acta(e: Empleado, cells: dict, tipos: list[TipoDocumento]) -> list[dict]:
     acta = next((t for t in tipos if t.regla == "casado" and cells.get(t.key) == "falta"), None)
     if not acta or not tiene_cedula_conyuge(e):
         return []
@@ -58,9 +91,10 @@ def empleado_dict(e: Empleado, tipos: list[TipoDocumento]) -> dict:
     activos = [t for t in tipos if t.activo]
     conyuge = next((f for f in e.familiares if f.parentesco == "conyuge"), None)
     hijos = [f for f in e.familiares if f.parentesco == "hijo"]
+    contrato = estado_contrato(e)
     por_tipo: dict[str, list[Documento]] = {}
     for d in e.documentos:
-        if d.tipo_key and d.estado in ORDEN_ESTADO:  # ignora "reemplazado"
+        if d.tipo_key and d.estado in ORDEN_ESTADO:  # ignora "reemplazado" e "historico"
             por_tipo.setdefault(d.tipo_key, []).append(d)
 
     tipo_hijo = next((t for t in activos if t.regla == "por_hijo"), None)
@@ -84,13 +118,16 @@ def empleado_dict(e: Empleado, tipos: list[TipoDocumento]) -> dict:
             cells[t.key] = "falta" if "falta" in estados else "rev" if "rev" in estados else "ok"
             continue
         st = _mejor(por_tipo.get(t.key, []))
+        vencido = t.key == "contrato" and st == "ok" and bool(contrato and contrato["vencido"])
+        if vencido:
+            st = "falta"  # hay que subir la renovación
         aplica = t.regla == "obligatorio" or (t.regla == "casado" and es_casado(e)) or (t.regla == "opcional" and st != "falta")
         if not aplica:
             cells[t.key] = "na"
             continue
         docs[t.key] = st
         cells[t.key] = st
-        items.append({"key": t.key, "label": t.nombre, "icon": t.icon, "st": st})
+        items.append({"key": t.key, "label": f"{t.nombre} (vencido)" if vencido else t.nombre, "icon": t.icon, "st": st, "vencido": vencido})
 
     ok = sum(1 for i in items if i["st"] == "ok")
     return {
@@ -98,7 +135,7 @@ def empleado_dict(e: Empleado, tipos: list[TipoDocumento]) -> dict:
         "ingreso": iso(e.fecha_ingreso), "civil": e.estado_civil, "estado": e.estado,
         "conyuge": {"id": conyuge.id, "nombre": conyuge.nombre, "ci": conyuge.cedula} if conyuge else None,
         "hijos": hijos_out, "docs": docs, "cells": cells, "items": items,
-        "alertas": alertas(e, cells, activos),
+        "alertas": alertas(e, cells, activos), "contrato": contrato,
         "pct": round(ok / len(items) * 100) if items else 100,
     }
 

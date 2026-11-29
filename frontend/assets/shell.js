@@ -21,10 +21,10 @@
     catch (e) { App.toast('No hay conexión con el servidor', 'er', 'Verifique que el servicio esté encendido.'); throw e; }
     if (r.status === 401 && !path.startsWith('/api/auth/login')) { App.salir(); throw Object.assign(new Error('Sesión vencida'), { status: 401 }); }
     if (!r.ok) {
-      let msg = 'Error ' + r.status;
-      try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : (j.detail || []).map(d => d.msg).join(' · ') || msg; } catch (e) {}
+      let msg = 'Error ' + r.status, detail = null;
+      try { const j = await r.json(); detail = j.detail; msg = typeof j.detail === 'string' ? j.detail : j.detail && j.detail.mensaje ? j.detail.mensaje : (j.detail || []).map(d => d.msg).join(' · ') || msg; } catch (e) {}
       if (!opts.quiet) App.toast(msg, 'er');
-      throw Object.assign(new Error(msg), { status: r.status });
+      throw Object.assign(new Error(msg), { status: r.status, detail });
     }
     if (opts.raw) return r;
     return r.status === 204 ? null : r.json();
@@ -280,11 +280,39 @@
 
   App.btnDetectar = `<a href="adjuntar.html?nuevo=1" class="flex items-center gap-3 p-3 mb-3 bg-ib-10 text-ib-80 hover:bg-ib-20"><span class="ms">person_add</span><span class="flex-1 text-sm"><strong class="block">Empleado nuevo o sin identificar</strong><span class="text-xs">Subir los PDF y registrar al empleado con los datos leídos</span></span><span class="ms">chevron_right</span></a>`;
 
+  /* ---------- Documentos que ya existen ---------- */
+  /** Pregunta qué hacer. Devuelve 'reemplazar' | 'conservar' | 'historial' | null (cancelar) */
+  App.preguntarRepetido = info => new Promise(res => {
+    const b = (v, ic, t, d) => `<button data-r="${v}" class="w-full text-left flex gap-3 p-4 bg-cg-10 hover:bg-ib-10"><span class="ms text-ib-60">${ic}</span><span><span class="block text-sm font-semibold">${t}</span><span class="block text-xs text-cg-70">${d}</span></span></button>`;
+    const ov = document.createElement('div');
+    ov.className = 'overlay fixed inset-0 bg-cg-100/60 z-[80] flex items-center justify-center p-4';
+    ov.innerHTML = `<div class="bg-white w-full max-w-md shadow-2xl" role="dialog"><div class="px-5 py-4 bg-wr-bg text-wr-tx font-semibold flex items-center gap-2"><span class="ms">content_copy</span>${App.esc(info.mensaje)}</div>
+      <div class="p-5 space-y-2"><ul class="text-sm mb-3 space-y-1">${info.existentes.map((x, i) => `<li>• ${App.esc(x.detalle)}${x.tiene_archivo ? ` <button data-v="${i}" class="text-ib-60 hover:underline text-xs">Ver</button>` : ''}</li>`).join('')}</ul>
+      ${info.historial ? b('historial', 'history', 'Es una renovación', 'Los dos se conservan: el más reciente queda vigente y el otro pasa al historial.') : ''}
+      ${b('reemplazar', 'published_with_changes', 'Reemplazar el anterior', 'El nuevo queda en el expediente.')}${b('conservar', 'block', 'Dejar el viejo', 'El nuevo no se guarda.')}
+      <button data-r="" class="w-full h-10 text-sm text-cg-70 hover:bg-cg-10">Cancelar</button></div></div>`;
+    document.body.appendChild(ov); requestAnimationFrame(() => ov.classList.add('open'));
+    ov.addEventListener('click', ev => {
+      const v = ev.target.closest('[data-v]'); if (v) { const x = info.existentes[+v.dataset.v]; App.openDoc(x, x.detalle); document.body.lastElementChild.style.zIndex = 90; return; }
+      const r = ev.target.closest('[data-r]'); if (r) { ov.remove(); res(r.dataset.r || null); }
+    });
+  });
+  /** Valida un documento; si ya existe uno igual, pregunta. Devuelve null si se canceló. */
+  App.validarDoc = async (id, body) => {
+    const ruta = `/api/documentos/${id}/validar`;
+    try { return await App.api(ruta, { body, quiet: true }); }
+    catch (err) {
+      if (err.status !== 409 || !err.detail || !err.detail.existentes) { App.toast(err.message, 'er'); throw err; }
+      const repetido = await App.preguntarRepetido(err.detail);
+      return repetido ? App.api(ruta, { body: { ...body, repetido } }) : null;
+    }
+  };
+
   /* ---------- Alertas de soportes por solicitar ---------- */
   /** Copia el mensaje para el empleado y deja constancia en su historial. Devuelve true si se registró. */
   App.solicitar = async (e, alerta) => {
     const doc = (App.tipo(alerta.tipo) || {}).nombre || 'Acta de matrimonio o concubinato';
-    const txt = `Estimado(a) ${e.nombre}:\n\nEn su expediente está la cédula de su cónyuge o concubino(a)${e.conyuge ? ` (${e.conyuge.nombre})` : ''}, pero falta el soporte de la unión.\nPor favor, envíe a Recursos Humanos copia de: ${doc}.\n\nGracias.`;
+    const txt = alerta.clave === 'contrato' ? `Estimado(a) ${e.nombre}:\n\n${alerta.detalle}\nPor favor, comuníquese con Recursos Humanos para la renovación de su contrato de trabajo.\n\nGracias.` : `Estimado(a) ${e.nombre}:\n\nEn su expediente está la cédula de su cónyuge o concubino(a)${e.conyuge ? ` (${e.conyuge.nombre})` : ''}, pero falta el soporte de la unión.\nPor favor, envíe a Recursos Humanos copia de: ${doc}.\n\nGracias.`;
     let copiado = true;
     try { await navigator.clipboard.writeText(txt); } catch (err) { copiado = false; }
     if (!copiado) { App.drawer('Solicitud para el empleado', `<p class="text-sm text-cg-70 mb-3">Copie este texto y envíelo al empleado:</p><textarea rows="9" class="w-full p-3 bg-cg-10 text-sm">${App.esc(txt)}</textarea>`); }

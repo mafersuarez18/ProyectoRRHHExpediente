@@ -23,7 +23,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=3"></script>
+<script src="assets/shell.js?v=4"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -42,8 +42,13 @@ App.ready(async D => {
   await cargar();
 
   /** Documento vigente que respalda un ítem del expediente */
-  const docDe = it => docs.filter(d => d.tipo === it.key && (it.hijo_id == null || d.familiar_id === it.hijo_id) && d.estado !== 'reemplazado')
-    .sort((a, b) => (b.estado === 'ok') - (a.estado === 'ok') || b.id - a.id)[0];
+  const docDe = it => docs.filter(d => d.tipo === it.key && (it.hijo_id == null || d.familiar_id === it.hijo_id) && !['reemplazado', 'historico'].includes(d.estado))
+    .sort((a, b) => (b.estado === 'ok') - (a.estado === 'ok') || (e.contrato && it.key === 'contrato' ? (b.id === e.contrato.documento) - (a.id === e.contrato.documento) : 0) || b.id - a.id)[0];
+  /** Contratos a tiempo determinado ya renovados */
+  const historial = () => docs.filter(d => d.tipo === 'contrato' && d.estado === 'historico');
+  const lapso = d => { const x = d.datos || {}, ini = x['Fecha de inicio'], fin = x['Fecha de fin']; return `${esc(x['Tipo de contrato'] || 'Tipo sin indicar')}${ini || fin ? ` · <span class="mono">${esc(ini || '—')}${fin ? ' – ' + esc(fin) : ''}</span>` : ''}`; };
+  const contratoInfo = d => `${d && d.estado === 'ok' ? `<div class="text-xs flex items-center justify-between gap-2"><span>${lapso(d)}</span>${editar ? `<button data-dc="${d.id}" class="text-ib-60 hover:underline shrink-0">Datos del contrato</button>` : ''}</div>` : ''}
+    ${historial().length ? `<details class="text-xs bg-cg-10 p-2"><summary class="cursor-pointer font-medium">Historial de contratos (${historial().length})</summary><ul class="mt-2 space-y-1">${historial().map(h => `<li class="flex items-center justify-between gap-2"><span>${lapso(h)}</span><button data-vh="${h.id}" class="text-ib-60 hover:underline shrink-0">Ver PDF</button></li>`).join('')}</ul></details>` : ''}`;
 
   const render = () => {
     const s = App.stats(e);
@@ -97,11 +102,11 @@ App.ready(async D => {
       return `${cargas.filter(c => c.estado === 'por_revisar' || c.estado === 'procesando').map(c => `<a href="${c.estado === 'procesando' ? 'adjuntar.html?id=' + enc + '&carga=' + c.id : 'revision.html?carga=' + c.id}" class="anim flex items-center gap-3 bg-ib-10 text-ib-80 p-4 mb-3 hover:bg-ib-20"><span class="ms">pending_actions</span><span class="flex-1 text-sm"><strong>Carga #${c.id}</strong> (${c.total_paginas} páginas) ${c.estado === 'procesando' ? 'se está procesando' : 'está lista para revisar'}.</span><span class="ms">arrow_forward</span></a>`).join('')}
       <div class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">${s.items.map((it, i) => { const d = docDe(it); return `
       <div class="lift anim bg-white p-4 flex flex-col gap-3 border-t-[3px] ${it.st === 'ok' ? 'border-ok' : it.st === 'rev' ? 'border-wr' : 'border-er'}">
-        <div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2 min-w-0"><span class="ms ${it.st === 'falta' ? 'text-er' : 'text-ib-60'}">${it.icon}</span><span class="font-medium text-sm truncate" title="${esc(it.label)}">${esc(it.label)}</span></div>${App.chip(it.st)}</div>
-        <div class="text-xs text-cg-70 min-h-[32px]">${docMeta(it, d)}</div>
+        <div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2 min-w-0"><span class="ms ${it.st === 'falta' ? 'text-er' : 'text-ib-60'}">${it.icon}</span><span class="font-medium text-sm truncate" title="${esc(it.label)}">${esc(it.label)}</span></div>${it.vencido ? '<span class="px-2 py-0.5 bg-er-bg text-er-tx text-[11px] font-semibold uppercase">Vencido</span>' : App.chip(it.st)}</div>
+        <div class="text-xs text-cg-70 min-h-[32px]">${docMeta(it, d)}</div>${it.key === 'contrato' ? contratoInfo(d) : ''}
         <div class="flex gap-2">${it.st === 'ok' ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-ib-60 text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver PDF</button>`
           : it.st === 'rev' ? `${editar ? `<button data-rev="${d.id}" class="h-8 px-3 bg-wr-tx hover:bg-[#684900] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Revisar</button>` : ''}<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver</button>`
-          : editar ? `<a href="adjuntar.html?id=${enc}" class="h-8 px-3 bg-er hover:bg-[#b81922] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>Adjuntar</a>` : ''}</div>
+          : editar ? `<a href="adjuntar.html?id=${enc}" class="h-8 px-3 bg-er hover:bg-[#b81922] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>${it.vencido ? 'Subir renovación' : 'Adjuntar'}</a>` : ''}${it.vencido ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver vencido</button>` : ''}</div>
       </div>`; }).join('')}
       ${otros.map(d => `<div class="anim bg-white p-4 flex flex-col gap-3 border-t-[3px] border-wr"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2"><span class="ms text-cg-60">help</span><span class="font-medium text-sm">Página no reconocida</span></div>${App.chip('rev')}</div><div class="text-xs text-cg-70 min-h-[32px] mono">${esc(d.origen)}</div><div class="flex gap-2"><a href="bandeja.html" class="h-8 px-3 bg-wr-tx text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Elegir tipo</a></div></div>`).join('')}</div>`;
     },
@@ -173,8 +178,9 @@ App.ready(async D => {
       const datos = {}; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim());
       const nac = Object.entries(datos).find(([k]) => /nacimiento/i.test(k));
       try {
-        await App.api(`/api/documentos/${d.id}/validar`, { body: { tipo: ov.querySelector('#rv-tipo').value, datos, fecha_nacimiento: nac && d.familiar_id ? nac[1] : null } });
-        App.closeDrawer(); App.toast('Documento confirmado', 'ok'); refrescar();
+        const r = await App.validarDoc(d.id, { tipo: ov.querySelector('#rv-tipo').value, datos, fecha_nacimiento: nac && d.familiar_id ? nac[1] : null });
+        if (!r) return;
+        App.closeDrawer(); App.toast(r.estado === 'descartado' ? 'Se dejó el documento anterior' : 'Documento confirmado', 'ok'); refrescar();
       } catch (err) {}
     };
     ov.querySelector('#rv-del').onclick = async () => {
@@ -207,6 +213,18 @@ App.ready(async D => {
     if (del) del.onclick = async () => {
       if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = '¿Seguro? Clic de nuevo'; return; }
       try { await App.api(`/api/empleados/${enc}/familiares/${f.id}`, { method: 'DELETE' }); App.closeDrawer(); App.toast('Familiar eliminado', 'info'); refrescar(); } catch (err) {}
+    };
+  };
+
+  const datosContrato = d => {
+    const x = d.datos || {}, t = x['Tipo de contrato'] || '', ops = [...new Set(['Tiempo indeterminado', 'Tiempo determinado', t].filter(Boolean))];
+    const inp = (k, ph) => `<div><label class="block text-xs text-cg-70 mb-1">${k}</label><input data-k="${k}" placeholder="${ph}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(x[k] || '')}"/></div>`;
+    const ov = App.drawer('Datos del contrato', `<div class="space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Tipo de contrato</label><select data-k="Tipo de contrato" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${t ? '' : '<option value="">Sin indicar</option>'}${ops.map(o => `<option ${o === t ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
+      ${inp('Cargo', '')}${inp('Fecha de inicio', 'dd/mm/aaaa')}${inp('Fecha de fin', 'dd/mm/aaaa · solo a tiempo determinado')}</div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="dc-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
+    ov.querySelector('#dc-ok').onclick = async () => {
+      const datos = {}; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim());
+      try { await App.api(`/api/documentos/${d.id}/datos`, { method: 'PATCH', body: { datos } }); App.closeDrawer(); App.toast('Datos del contrato guardados', 'ok'); refrescar(); } catch (err) {}
     };
   };
 
@@ -264,6 +282,8 @@ App.ready(async D => {
       if (dc.dataset.sure !== '1') { dc.dataset.sure = '1'; dc.classList.add('text-er', 'bg-er-bg'); App.toast('Clic otra vez en la papelera para quitarlo', 'wr', 'El archivo se guarda en la carpeta de descartados.'); return; }
       App.api(`/api/complementos/${dc.dataset.delComp}`, { method: 'DELETE' }).then(() => { App.toast('Documento quitado', 'info'); tab = 'complemento'; refrescar(); }).catch(() => {}); return;
     }
+    const dct = ev.target.closest('[data-dc]'); if (dct) { datosContrato(docs.find(d => d.id === +dct.dataset.dc)); return; }
+    const vh = ev.target.closest('[data-vh]'); if (vh) { const d = docs.find(x => x.id === +vh.dataset.vh); App.openDoc(d, 'Contrato anterior', `${d.datos['Fecha de inicio'] || ''} – ${d.datos['Fecha de fin'] || ''}`); return; }
     const v = ev.target.closest('[data-ver]'); if (v) { const it = App.stats(e).items[+v.dataset.ver], d = docDe(it); App.openDoc(d, it.label, `${e.ci}${d && d.origen ? ' · ' + d.origen : ''}`); return; }
     const r = ev.target.closest('[data-rev]'); if (r) { revisar(docs.find(d => d.id === +r.dataset.rev)); return; }
     const db = ev.target.closest('[data-del-bono]'); if (db) {

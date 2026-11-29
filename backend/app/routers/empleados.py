@@ -177,9 +177,9 @@ def expediente_zip(emp_id: str, db: Session = Depends(get_db), u: Usuario = Depe
     n = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for d in e.documentos:
-            if d.archivo and d.estado == "ok" and (STORAGE_DIR / d.archivo).exists():
+            if d.archivo and d.estado in ("ok", "historico") and (STORAGE_DIR / d.archivo).exists():
                 extra = f"_{d.familiar.nombre.split()[0]}" if d.familiar else ""
-                z.write(STORAGE_DIR / d.archivo, f"{e.id}/{d.tipo.nombre if d.tipo else 'Otros'}{extra}_{d.id}.pdf")
+                z.write(STORAGE_DIR / d.archivo, f"{e.id}/{'Historial de contratos/' if d.estado == 'historico' else ''}{d.tipo.nombre if d.tipo else 'Otros'}{extra}_{d.id}.pdf")
                 n += 1
         for c in e.complementos:
             if (STORAGE_DIR / c.archivo).exists():

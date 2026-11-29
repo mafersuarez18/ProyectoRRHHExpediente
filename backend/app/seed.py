@@ -17,7 +17,7 @@ from .security import hash_password
 TIPOS = [
     # key, nombre, corto, icon, regla, paginas, palabras clave, datos a extraer, grupo
     ("contrato", "Contrato de trabajo", "Contrato", "description", "obligatorio", "2–12",
-     ["Contrato de trabajo", "tiempo indeterminado", "tiempo determinado", "el trabajador"], ["Tipo de contrato", "Cargo", "Fecha de inicio"], ""),
+     ["Contrato de trabajo", "tiempo indeterminado", "tiempo determinado", "el trabajador"], ["Tipo de contrato", "Cargo", "Fecha de inicio", "Fecha de fin"], ""),
     ("cedula", "Cédula de identidad", "Cédula", "badge", "obligatorio", "1",
      ["Cédula de identidad", "República Bolivariana de Venezuela", "SAIME"], ["Cédula", "Nombre"], ""),
     ("ivss", "Seguro Social (IVSS)", "Seguro Social", "verified_user", "obligatorio", "2",

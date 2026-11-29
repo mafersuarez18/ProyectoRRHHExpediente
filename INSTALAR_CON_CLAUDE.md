@@ -34,7 +34,7 @@ Haz doble clic en `backend\actualizar.bat`, o a mano:
 
 No hay más pasos: las tablas y el catálogo de documentos se actualizan solos al arrancar, sin borrar datos, y el idioma español del OCR viene en el repositorio. Solo la **primera vez** hace falta además Tesseract: `actualizar.bat` lo instala si falta (o ejecuta `powershell -ExecutionPolicy Bypass -File backend\instalar_ocr.ps1`; Windows pide permiso).
 
-Comprueba que `http://127.0.0.1:8000/api/salud` devuelve `"version":"0.3.2"` y que *Configuración → Almacenamiento* muestra el OCR activo. Si hay cargas que se subieron sin OCR, usa **Volver a leer** en su revisión.
+Comprueba que `http://127.0.0.1:8000/api/salud` devuelve `"version":"0.3.3"` y que *Configuración → Almacenamiento* muestra el OCR activo. Si hay cargas que se subieron sin OCR, usa **Volver a leer** en su revisión.
 
 ## Pasos (instalación desde cero)
 
@@ -99,7 +99,7 @@ Opciones del instalador:
 - `-SinPruebas`: no corre las pruebas.
 - `-SinAcceso`: no crea el acceso directo.
 
-La salida debe terminar en `==> Listo` y mostrar `50 passed` (o más) en las pruebas.
+La salida debe terminar en `==> Listo` y mostrar `52 passed` (o más) en las pruebas.
 
 ### 4. Verificar
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from ..config import STORAGE_DIR, UMBRAL_CONFIANZA
 from ..db import SessionLocal
 from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
-from . import pdf
+from . import pdf, repetidos
 from .clasificador import _por_etiqueta, cedulas, clasificar, en_titulo, extraer_datos, formato_cedula, parece_cedula, puntuar, similitud
 from .acciones import fecha_documento, registrar_desde_pdf
 from .autollenado import completar, es_planilla_seguro
@@ -227,7 +227,8 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
     tipos = {t.key: t for t in db.query(TipoDocumento)}
     rutas = [STORAGE_DIR / a["ruta"] for a in carga.archivos]
     carpeta = Path("expedientes") / emp.id
-    creados = pendientes = descartados = complementos = acciones = 0
+    creados = pendientes = descartados = complementos = acciones = conservados = 0
+    contratos: list[Documento] = []
     for g in grupos:  # antes de guardar nada: los de acciones necesitan su fecha
         if g.get("tipo") == ACCIONES and g.get("confirmado") and not g.get("descartar"):
             fecha_documento({k: v for k, v in (g.get("fields") or [])})
@@ -253,7 +254,13 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         datos = {k: v for k, v in (g.get("fields") or [])}
         confirmado = bool(g.get("confirmado")) and tipo is not None
 
+        decision = g.get("repetido") or ""
+        if confirmado and decision == repetidos.CONSERVAR:  # ya existía y se dejó el viejo
+            conservados += 1
+            continue
         if confirmado and tipo.key == ACCIONES:  # no va al checklist: se guarda en su año
+            for vieja in repetidos.acciones_iguales(db, emp.id, datos) if decision == repetidos.REEMPLAZAR else []:
+                db.delete(vieja)
             registrar_desde_pdf(db, emp, fecha_documento(datos), origen_pdf(carga.paginas, rutas, g["pages"]),
                                 f"{origen_paginas(carga.paginas, g['pages'])} (carga {carga.id})")
             acciones += 1
@@ -294,9 +301,14 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
             creados += 1
             # Las versiones anteriores "por revisar" del mismo documento quedan reemplazadas
             for viejo in db.query(Documento).filter(Documento.empleado_id == emp.id, Documento.tipo_key == tipo.key,
-                                                    Documento.estado == "rev", Documento.familiar_id.is_(familiar_id) if familiar_id is None
+                                                    Documento.estado == "rev", Documento.carga_id.is_distinct_from(carga.id), Documento.familiar_id.is_(familiar_id) if familiar_id is None
                                                     else Documento.familiar_id == familiar_id):
                 viejo.estado, viejo.motivo = "reemplazado", None
+            viejos = repetidos.vigentes(db, emp.id, tipo.key, familiar_id, carga.id)
+            if viejos and decision:
+                repetidos.aplicar(viejos, doc, decision)
+            if tipo.key == "contrato":
+                contratos.append(doc)
         else:
             doc.estado = "rev"
             doc.motivo = "desconocido" if tipo is None else ("fecha" if tipo.regla == "por_hijo" else "media")
@@ -308,9 +320,13 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         pdf.extraer_paginas(paginas, STORAGE_DIR / carpeta / nombre_archivo)
         doc.archivo = (carpeta / nombre_archivo).as_posix()
 
+    if len(contratos) > 1 and any(repetidos.es_determinado(d.datos) for d in contratos):
+        vivos = [d for d in contratos if d.estado == "ok"]  # vinieron juntos el contrato y su renovación
+        if len(vivos) > 1:
+            repetidos.ordenar_contratos(sorted(vivos, key=lambda d: d.id))
     carga.estado = "confirmada"
     db.commit()
-    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos, "acciones": acciones}
+    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos, "acciones": acciones, "conservados": conservados}
 
 
 def es_alta(conf: int) -> bool:

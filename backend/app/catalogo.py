@@ -10,11 +10,11 @@ from .models import Ajuste, TipoDocumento
 from .seed import TIPOS
 from .services.clasificador import normalizar
 
-VERSION = "5"
+VERSION = "6"
 CLAVE = "catalogo"
 # Valores por defecto anteriores: solo se reemplazan si siguen iguales (nadie los editó)
 RENOMBRADOS = {"matrimonio": "Acta de matrimonio"}
-CAMPOS = {"contrato": ["Tipo de contrato", "Fecha de inicio"]}
+CAMPOS = {"contrato": [["Tipo de contrato", "Fecha de inicio"], ["Tipo de contrato", "Cargo", "Fecha de inicio"]]}
 PAGINAS = {"contrato": "2–4", "riesgo": "1–2", "rutagrama": "1"}
 
 
@@ -36,7 +36,7 @@ def actualizar(db: Session, forzar: bool = False) -> list[str]:
         if RENOMBRADOS.get(key) == t.nombre:
             cambios.append(f"~ {t.nombre} → {nombre}")
             t.nombre = nombre
-        if CAMPOS.get(key) == t.campos:
+        if t.campos in CAMPOS.get(key, []):
             cambios.append(f"~ {t.nombre}: datos a extraer {campos}")
             t.campos = campos
         if PAGINAS.get(key) == t.paginas:

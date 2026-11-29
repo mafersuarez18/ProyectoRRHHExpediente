@@ -18,7 +18,7 @@
   <section id="list" class="space-y-2"></section>
 </div></main>
 
-<script src="assets/shell.js?v=3"></script>
+<script src="assets/shell.js?v=4"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -56,7 +56,7 @@ App.ready(async D => {
     }
     const ok = ev.target.closest('[data-ok]'); if (ok) {
       const b = P.find(x => x.id === ok.dataset.ok);
-      try { await App.api(`/api/documentos/${b.documento}/validar`, { body: {} }); done(b.id, `${b.doc} confirmado`); } catch (err) {}
+      try { const r = await App.validarDoc(b.documento, {}); if (r) done(b.id, r.estado === 'descartado' ? 'Se dejó el documento anterior' : `${b.doc} confirmado`); } catch (err) {}
       return;
     }
     const fx = ev.target.closest('[data-fix]'); if (fx) {
@@ -91,8 +91,9 @@ App.ready(async D => {
           } else if (['cedula_conyuge', 'matrimonio'].includes(tipo)) {
             datos = { 'Nombre del cónyuge': ov.querySelector('#fx-cn').value.trim(), 'Cédula del cónyuge': ov.querySelector('#fx-cc').value.trim(), ...((b.datos || {}).Fecha ? { Fecha: b.datos.Fecha } : {}) };
           }
-          await App.api(`/api/documentos/${b.documento}/validar`, { body: { tipo, datos, familiar_id: hijo ? +ov.querySelector('#fx-fam').value : null, fecha_nacimiento: nac } });
-          App.closeDrawer(); done(b.id, 'Corrección guardada');
+          const r = await App.validarDoc(b.documento, { tipo, datos, familiar_id: hijo ? +ov.querySelector('#fx-fam').value : null, fecha_nacimiento: nac });
+          if (!r) return;
+          App.closeDrawer(); done(b.id, r.estado === 'descartado' ? 'Se dejó el documento anterior' : 'Corrección guardada');
         } catch (err) {}
       };
     }

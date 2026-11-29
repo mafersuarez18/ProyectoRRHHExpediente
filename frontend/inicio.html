@@ -56,7 +56,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=3"></script>
+<script src="assets/shell.js?v=4"></script>
 <script>
 App.ready(async D => {
   document.getElementById('btn-adj').onclick = App.pickEmployee;
@@ -77,11 +77,12 @@ App.ready(async D => {
     kpi('Pendientes de revisión', `<span class="text-[42px] font-light leading-none" data-count="${D.bandejaCount}">0</span>`, '', 'fact_check', '#f1c21b', 'bandeja.html', 'Documentos que el sistema no pudo confirmar con seguridad') +
     kpi('Cumplen 21 en 90 días', `<span class="text-[42px] font-light leading-none" data-count="${kids.length}">0</span>`, '', 'health_and_safety', '#da1e28', 'indicadores.html', kids.length ? `<span class="text-er-tx font-medium">El más próximo: en ${App.days21(kids[0].h.nac)} días</span>` : 'Sin alertas');
 
-  const porSolicitar = activos.flatMap(e => e.alertas.map(a => ({ e, a })));
+  const todas = activos.flatMap(e => e.alertas.map(a => ({ e, a }))), porSolicitar = todas.filter(x => x.a.clave !== 'contrato'), contratos = todas.filter(x => x.a.clave === 'contrato');
   const secAl = document.getElementById('alertas');
-  secAl.hidden = !porSolicitar.length;
-  secAl.innerHTML = `<div class="px-6 py-4 bg-wr-bg flex items-center gap-3"><span class="ms text-wr-tx">notification_important</span><div><h2 class="font-semibold">Actas de matrimonio o concubinato por solicitar (${porSolicitar.length})</h2><p class="text-xs text-cg-70">Está la cédula del cónyuge, pero falta el acta como soporte.</p></div></div>
-    <div class="divide-y divide-cg-20">${porSolicitar.map(({ e, a }, i) => `<div class="px-6 py-3 flex flex-wrap items-center gap-3"><a href="expediente.html?id=${encodeURIComponent(e.id)}&tab=familia" class="flex-1 min-w-[220px] hover:text-ib-60"><div class="text-sm font-medium">${App.esc(e.nombre)}</div><div class="text-xs text-cg-70">${e.conyuge ? `Cónyuge: ${App.esc(e.conyuge.nombre)} <span class="mono">${App.esc(e.conyuge.ci)}</span>` : App.esc(a.detalle)}</div></a>${App.puedeEditar() ? `<button data-sol="${i}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">content_copy</span>Copiar solicitud</button>` : ''}</div>`).join('')}</div>`;
+  secAl.hidden = !todas.length;
+  secAl.innerHTML = (contratos.length ? `<div class="px-6 py-4 bg-er-bg flex items-center gap-3"><span class="ms text-er-tx">event_busy</span><div><h2 class="font-semibold">Contratos a tiempo determinado por atender (${contratos.length})</h2><p class="text-xs text-cg-70">Vencidos, por vencer o sin fecha de fin.</p></div></div>
+    <div class="divide-y divide-cg-20">${contratos.map(({ e, a }) => `<a href="expediente.html?id=${encodeURIComponent(e.id)}" class="block px-6 py-3 hover:bg-cg-10"><div class="text-sm font-medium">${App.esc(e.nombre)} · ${App.esc(a.titulo)}</div><div class="text-xs text-cg-70">${App.esc(a.detalle)}</div></a>`).join('')}</div>` : '') + (!porSolicitar.length ? '' : `<div class="px-6 py-4 bg-wr-bg flex items-center gap-3"><span class="ms text-wr-tx">notification_important</span><div><h2 class="font-semibold">Actas de matrimonio o concubinato por solicitar (${porSolicitar.length})</h2><p class="text-xs text-cg-70">Está la cédula del cónyuge, pero falta el acta como soporte.</p></div></div>
+    <div class="divide-y divide-cg-20">${porSolicitar.map(({ e, a }, i) => `<div class="px-6 py-3 flex flex-wrap items-center gap-3"><a href="expediente.html?id=${encodeURIComponent(e.id)}&tab=familia" class="flex-1 min-w-[220px] hover:text-ib-60"><div class="text-sm font-medium">${App.esc(e.nombre)}</div><div class="text-xs text-cg-70">${e.conyuge ? `Cónyuge: ${App.esc(e.conyuge.nombre)} <span class="mono">${App.esc(e.conyuge.ci)}</span>` : App.esc(a.detalle)}</div></a>${App.puedeEditar() ? `<button data-sol="${i}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">content_copy</span>Copiar solicitud</button>` : ''}</div>`).join('')}</div>`);
   secAl.addEventListener('click', ev => { const b = ev.target.closest('[data-sol]'); if (b) { const x = porSolicitar[+b.dataset.sol]; App.solicitar(x.e, x.a); } });
 
   const conPend = activos.length - completos || 1;

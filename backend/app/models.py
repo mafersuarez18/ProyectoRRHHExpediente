@@ -97,7 +97,7 @@ class Documento(Base):
     tipo_key: Mapped[str | None] = mapped_column(ForeignKey("tipos_documento.key"), nullable=True)
     familiar_id: Mapped[int | None] = mapped_column(ForeignKey("familiares.id", ondelete="SET NULL"), nullable=True)
     carga_id: Mapped[int | None] = mapped_column(ForeignKey("cargas.id", ondelete="SET NULL"), nullable=True)
-    estado: Mapped[str] = mapped_column(String(15), default="rev")  # ok | rev | reemplazado
+    estado: Mapped[str] = mapped_column(String(15), default="rev")  # ok | rev | reemplazado | historico (contrato a tiempo determinado ya renovado)
     motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)  # media | fecha | desconocido
     detalle: Mapped[str] = mapped_column(Text, default="")
     confianza: Mapped[int] = mapped_column(Integer, default=0)

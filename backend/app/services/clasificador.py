@@ -145,6 +145,8 @@ def extraer_campo(texto: str, campo: str, cedula_empleado: str = "") -> str:
         elif cedula_empleado in cs:
             return cedula_empleado
         return cs[0] if cs else ""
+    if "fecha" in nc and nc.endswith(" fin"):  # solo si viene con su etiqueta; lo demás lo calcula el autollenado
+        return fechas(valor)[0][1] if fechas(valor) else ""
     if "fecha" in nc and ("inicio" in nc or "ingreso" in nc):
         # Nada de tomar la primera fecha que aparezca: en un contrato suele ser la del registro mercantil
         if fechas(valor):
@@ -240,7 +242,7 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     for i, g in enumerate(grupos, 1):
         tipo = por_key.get(g["tipo"])
         campos = extraer_datos(g["_texto"], tipo["campos"], cedula_empleado) if tipo else []
-        vacios = [c for c, v in campos if not v and c != "Cargo"]
+        vacios = [c for c, v in campos if not v and c not in ("Cargo", "Fecha de fin")]
         if vacios and g["conf"] >= 90:
             g["conf"] = 85
         if vacios and not g["nota"]:

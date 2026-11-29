@@ -2,6 +2,7 @@
 import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -13,7 +14,7 @@ from ..db import get_db
 from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento, Usuario
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import cargas as svc
-from ..services import pdf
+from ..services import pdf, repetidos
 from ..services.acciones import fecha_documento, registrar_desde_pdf
 from ..services.completitud import ACCIONES, CEDULA_CONYUGE, documento_dict
 from ..services.identidad import identificar
@@ -61,11 +62,53 @@ class Validacion(BaseModel):
     datos: dict | None = None
     familiar_id: int | None = None
     fecha_nacimiento: str | None = None  # dd/mm/aaaa, para partidas de nacimiento
+    repetido: Literal["", "reemplazar", "conservar", "historial"] = ""
+
+
+def _decidir_repetido(db: Session, d: Documento, body: Validacion) -> list:
+    """Documentos que ya cubren lo mismo. Si los hay y no se dijo qué hacer, se pregunta (409)."""
+    tipo, datos = body.tipo or d.tipo_key, body.datos if body.datos is not None else (d.datos or {})
+    if d.estado == "ok" or not tipo:
+        return []
+    if tipo == ACCIONES:
+        viejos, historial = repetidos.acciones_iguales(db, d.empleado_id, datos), False
+        cuales = [{"id": None, "detalle": f"{a.tipo} {a.anio}"} for a in viejos]
+    else:
+        t = db.get(TipoDocumento, tipo)
+        fam = (body.familiar_id or d.familiar_id) if t and t.regla == "por_hijo" else d.familiar_id
+        viejos = repetidos.vigentes(db, d.empleado_id, tipo, fam, d.carga_id, d.id)
+        historial = repetidos.admite_historial(tipo, viejos, datos)
+        cuales = [{"id": v.id, "detalle": f"{v.tipo.nombre}{' · ' + v.familiar.nombre if v.familiar else ''}, guardado el {v.creado:%d/%m/%Y}",
+                   "tiene_archivo": bool(v.archivo), "tipo": v.tipo_key} for v in viejos]
+    if viejos and (not body.repetido or (body.repetido == repetidos.HISTORIAL and not historial)):
+        raise HTTPException(409, {"mensaje": "Este documento ya existe en el expediente", "existentes": cuales, "historial": historial})
+    return viejos
+
+
+class DatosIn(BaseModel):
+    datos: dict[str, str]
+
+
+@router.patch("/documentos/{doc_id}/datos")
+def corregir_datos(doc_id: int, body: DatosIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Corrige los datos leídos de un documento ya guardado (p. ej. la fecha de fin de un contrato)."""
+    d = _doc(db, doc_id)
+    for k, v in body.datos.items():
+        if v.strip() and "fecha" in k.lower() and not svc._fecha_iso(v.strip()):
+            raise HTTPException(400, f"{k}: fecha no válida (use dd/mm/aaaa)")
+    d.datos = {**(d.datos or {}), **{k: v.strip() for k, v in body.datos.items()}}
+    registrar(db, u.usuario, "validacion", f"Corrigió datos de {d.tipo.nombre if d.tipo else 'documento'} #{d.id}", d.empleado_id)
+    db.commit()
+    return documento_dict(d)
 
 
 @router.post("/documentos/{doc_id}/validar")
 def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
     d = _doc(db, doc_id)
+    viejos = _decidir_repetido(db, d, body)
+    if viejos and body.repetido == repetidos.CONSERVAR:
+        descartar(doc_id, db, u)
+        return {"id": doc_id, "estado": "descartado"}
     if body.tipo:
         if not db.get(TipoDocumento, body.tipo):
             raise HTTPException(400, "Tipo de documento no válido")
@@ -86,12 +129,16 @@ def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usu
     if d.tipo_key == ACCIONES:  # no va al checklist: pasa al registro anual de acciones
         ruta = STORAGE_DIR / d.archivo if d.archivo else None
         paginas = [(ruta, i) for i in range(pdf.contar_paginas(ruta))] if ruta and ruta.exists() else []
+        for vieja in viejos:
+            db.delete(vieja)
         a = registrar_desde_pdf(db, d.empleado, fecha_documento(d.datos), paginas, d.origen or f"documento_{d.id}.pdf")
         registrar(db, u.usuario, "accion", f"Registró {a.tipo} {a.anio}", d.empleado_id)
         db.delete(d)
         db.commit()
         return {"id": doc_id, "estado": "ok", "accion": a.id, "anio": a.anio}
     d.estado, d.motivo, d.validado_por, d.validado_en = "ok", None, u.usuario, datetime.now()
+    if viejos and d.tipo_key != ACCIONES:
+        repetidos.aplicar(viejos, d, body.repetido)
     db.flush()
     db.refresh(d)
     if d.tipo.regla == "casado" or d.tipo_key == CEDULA_CONYUGE:
@@ -196,6 +243,8 @@ def _carga(db: Session, carga_id: int) -> Carga:
 def obtener_carga(carga_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     c = _carga(db, carga_id)
     salida = carga_dict(c)
+    if c.estado == "por_revisar":
+        salida["repetida"] = repetidos.misma_carga(db, c)
     if c.empleado_id is None and c.estado == "por_revisar":
         salida["identidad"] = identificar(c.paginas, c.grupos, db.query(Empleado).all())
     return salida
@@ -284,6 +333,7 @@ class GrupoIn(BaseModel):
     familiar_id: int | None = None
     confirmado: bool = False
     descartar: bool = False
+    repetido: Literal["", "reemplazar", "conservar", "historial"] = ""  # qué hacer si ya existe
 
 
 class Confirmacion(BaseModel):
@@ -300,7 +350,11 @@ def confirmar_carga(carga_id: int, body: Confirmacion, db: Session = Depends(get
     usadas = [p for g in body.grupos for p in g.pages]
     if sorted(usadas) != list(range(1, c.total_paginas + 1)):
         raise HTTPException(400, "Cada página debe pertenecer exactamente a un documento")
-    res = svc.confirmar(db, c, [g.model_dump() for g in body.grupos], u.usuario)
+    grupos = [g.model_dump() for g in body.grupos]
+    faltan = repetidos.sin_decidir(db, c, grupos)
+    if faltan:
+        raise HTTPException(409, f"Ya existe en el expediente: {', '.join(faltan)}. Elija si reemplazarlo o dejar el anterior.")
+    res = svc.confirmar(db, c, grupos, u.usuario)
     registrar(db, u.usuario, "validacion", f"Revisó carga #{c.id}: {res['creados']} documentos guardados, {res['pendientes']} a bandeja", c.empleado_id)
     db.commit()
     return res
