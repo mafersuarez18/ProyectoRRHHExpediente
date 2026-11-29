@@ -10,7 +10,7 @@ from .clasificador import cedulas, fechas, normalizar, similitud
 PARENTESCOS = {"hijo": "hijo", "hija": "hijo", "hijo(a)": "hijo", "esposo": "conyuge", "esposa": "conyuge", "conyuge": "conyuge",
                "concubino": "conyuge", "concubina": "conyuge", "madre": "otro", "padre": "otro", "mama": "otro", "papa": "otro",
                "hermano": "otro", "hermana": "otro", "sobrino": "otro", "sobrina": "otro", "nieto": "otro", "nieta": "otro"}
-RE_FILA = re.compile(r"^[ \t|_.\-]*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ'(). ]{4,80}?)[ \t|_.\-]+(\d{1,2}\s?/\s?\d{1,2}\s?/\s?\d{4})(?:[ \t|_.\-]+((?:[VE][ \-.]*)?\d{1,2}\.?\d{3}\.?\d{3})(?!\d))?", re.M)
+RE_FILA = re.compile(r"^[ \t|_.\-]*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ'(). ]{4,80}?)[ \t|_.\-]+(\d{1,2}\s?[/\-.]\s?\d{1,2}\s?[/\-.]\s?\d{4})(?:[ \t|_.\-]+((?:[VE][ \-.]*)?\d{1,2}\.?\d{3}\.?\d{3})(?!\d))?", re.M)
 
 
 def digitos(s: str) -> str:
@@ -49,19 +49,50 @@ def beneficiarios(texto: str) -> list[dict]:
     return salida
 
 
-def datos_por_cedula(ci: str, textos: list[str]) -> dict:
+def es_planilla_seguro(texto: str) -> bool:
+    n = normalizar(texto)
+    return "solicitud de seguro" in n or ("seguro de vida" in n and "beneficiari" in n)
+
+
+def personas_seguro(paginas: list[dict]) -> list[dict]:
+    """Personas de la planilla. La tabla leída casilla por casilla manda; si no hay (PDF con texto), se usa el texto."""
+    salida, vistos = [], set()
+    for p in paginas:
+        if p.get("tabla"):
+            filas = [{"nombre": titulo(f["nombre"]), "parentesco": PARENTESCOS.get(normalizar(f["parentesco"]), "otro" if f["parentesco"] else ""),
+                      "par": f["parentesco"], "nacimiento": f["nacimiento"], "cedula": ci_formato(f["cedula"]), "porcentaje": f.get("porcentaje", ""),
+                      "segura": f.get("nacimiento_segura", True), "seccion": p["tabla"]["seccion"]} for f in p["tabla"]["filas"]]
+        else:
+            filas = [{**b, "porcentaje": "", "segura": True, "seccion": "beneficiarios"} for b in beneficiarios(p["texto"])]
+        for f in filas:
+            clave = (f["seccion"], digitos(f["cedula"]) or normalizar(f["nombre"]))
+            if clave not in vistos:
+                vistos.add(clave)
+                salida.append(f)
+    return salida
+
+
+def describir(b: dict) -> str:
+    return " · ".join(x for x in (b["nombre"] or "(nombre ilegible)", b["par"], b["cedula"], b["nacimiento"], f"{b['porcentaje']} %" if b["porcentaje"] else "") if x)
+
+
+def datos_por_cedula(ci: str, textos: list[str], personas: list[dict] = ()) -> dict:
     """Nombre y nacimiento de quien tiene esa cédula en las planillas (vienen a máquina, se leen mejor que el carnet)."""
     sal = {"nombre": "", "nacimiento": "", "parentesco": ""}
     num = digitos(ci)
     if not num:
         return sal
+    for b in personas:
+        if digitos(b["cedula"]) == num:
+            for k in sal:
+                sal[k] = sal[k] or b[k]
     for t in textos:
         for b in beneficiarios(t):
             if digitos(b["cedula"]) == num:
                 for k in sal:
                     sal[k] = sal[k] or b[k]
         for linea in t.splitlines():  # fila partida: solo quedó "dd/mm/aaaa | cédula"
-            m = re.search(r"(\d{1,2}/\d{1,2}/\d{4})[^\d\n]{1,12}([VE\-. ]{0,4}[\d.]{7,11})(?!\d)", linea)
+            m = re.search(r"(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4})[^\d\n]{1,12}([VE\-. ]{0,4}[\d.]{7,11})(?!\d)", linea)
             if m and digitos(m.group(2)) == num and fechas(m.group(1)):
                 sal["nacimiento"] = sal["nacimiento"] or fechas(m.group(1))[0][1]
     return sal
@@ -101,13 +132,29 @@ def fecha_ingreso_seguro(texto: str) -> str:
     return f[0][1] if f else ""
 
 
+def ocupacion_seguro(texto: str) -> str:
+    """Casilla "Ocupación:". Si va en dos renglones, el segundo queda tras el estado civil ("… | CASADO de Cuentas")."""
+    m = re.search(r"ocupaci[oó]n[ \t]*:?[ \t]+([A-Za-zÁÉÍÓÚÑáéíóúñ][A-Za-zÁÉÍÓÚÑáéíóúñ. \t]{3,60})[ \t]*(?:\n([^\n]*))?", texto.replace("\r", ""), re.I)
+    if not m or re.search(r"sexo|direccion|telefono|apellido|nombre", normalizar(m.group(1))):
+        return ""
+    sigue = re.search(r"\b(?:solter|casad|concubin|divorciad|viud)\w+[ \t]+((?:de|del|en|y)\b[A-Za-zÁÉÍÓÚÑáéíóúñ \t]{3,40})", m.group(2) or "", re.I)
+    return titulo(f"{m.group(1).strip()} {sigue.group(1).strip() if sigue else ''}")[:120]
+
+
+def cargo_riesgos(texto: str) -> str:
+    """"…con el desempeño de su actividad laboral como LÍDER DE PROYECTO de la empresa" """
+    m = re.search(r"actividad laboral\s+como\s+([A-Za-zÁÉÍÓÚÑáéíóúñ &/().]{3,70}?)\s+(?:de|en)\s+la\s+empresa", re.sub(r"\s+", " ", texto), re.I)
+    return titulo(m.group(1)) if m else ""
+
+
 def reunir(paginas: list[dict], grupos: list[dict]) -> dict:
     """Todo lo que se sabe del empleado por los documentos de la carga."""
     texto = lambda tipo: "\n".join(paginas[n - 1]["texto"] for g in grupos if g["tipo"] == tipo for n in g["pages"])
     contrato, vida = texto("contrato"), texto("vida")
     dc = datos_contrato(contrato)
-    return {"contrato": dc, "firma": fecha_firma(contrato), "ingreso": fecha_ingreso_seguro(vida) or dc["Fecha de inicio"],
-            "beneficiarios": beneficiarios(vida), "planillas": [paginas[n - 1]["texto"] for g in grupos if g["tipo"] == "vida" for n in g["pages"]]}
+    cargo = cargo_riesgos(texto("riesgo"))
+    return {"contrato": dc, "cargo_riesgos": cargo, "firma": fecha_firma(contrato), "ingreso": fecha_ingreso_seguro(vida) or dc["Fecha de inicio"],
+            "ocupacion": ocupacion_seguro(vida), "beneficiarios": personas_seguro([paginas[n - 1] for g in grupos if g["tipo"] == "vida" for n in g["pages"]]), "planillas": [paginas[n - 1]["texto"] for g in grupos if g["tipo"] == "vida" for n in g["pages"]]}
 
 
 def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
@@ -139,6 +186,12 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             for campo in ("Tipo de contrato", "Fecha de inicio"):
                 poner(campo, info["contrato"][campo], "texto del contrato")
             poner("Fecha de inicio", info["firma"], "fecha de firma del contrato")
+            poner("Cargo", info["cargo_riesgos"], "notificación de riesgos")
+            poner("Cargo", info["ocupacion"], "ocupación en el seguro de vida")
+            puesto = (campos.get("Cargo") or ["", ""])[1]
+            for otro, donde in ((info["cargo_riesgos"], "la notificación de riesgos"), (info["ocupacion"], "el seguro de vida")):
+                if puesto and otro and similitud(puesto, otro) < 0.7:
+                    dudas.append(f"{donde} dice cargo «{otro}»")
             inicio, seguro = (campos.get("Fecha de inicio") or ["", ""])[1], fecha_ingreso_seguro("\n".join(info["planillas"]))
             if inicio and seguro and inicio != seguro:
                 dudas.append(f"el seguro de vida dice ingreso {seguro}")
@@ -158,24 +211,34 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             if inicio and ingreso and inicio != ingreso:
                 dudas.append(f"el contrato dice {inicio}")
         elif g["tipo"] == "vida":
-            vistos, filas = set(), []
-            for b in info["beneficiarios"]:
-                clave = digitos(b["cedula"]) or normalizar(b["nombre"])
-                if clave not in vistos:
-                    vistos.add(clave)
-                    filas.append(b["nombre"] + (f" ({b['par']})" if b["par"] else ""))
-            poner("Beneficiarios", "; ".join(filas), "tabla de la planilla")
+            personas = personas_seguro([paginas[n - 1] for n in g["pages"]])  # solo las de este documento
+            if "Beneficiarios" in campos and personas:
+                nuevos = []
+                for seccion, etiqueta in (("beneficiarios", "Beneficiario"), ("familiares", "Familiar directo")):
+                    for i, b in enumerate([x for x in personas if x["seccion"] == seccion], 1):
+                        nuevos.append([f"{etiqueta} {i}", describir(b)])
+                        if not b["nombre"] or not b["segura"]:
+                            dudas.append(f"{etiqueta} {i} se lee con dificultad")
+                if not any(n[0].startswith("Beneficiario") for n in nuevos):
+                    nuevos.insert(0, ["Beneficiarios", campos["Beneficiarios"][1]])
+                k = next(i for i, f in enumerate(g["fields"]) if f[0] == "Beneficiarios")
+                g["fields"][k:k + 1] = nuevos
+                campos = {f[0]: f for f in g["fields"]}
+                pcts = [int(b["porcentaje"]) for b in personas if b["seccion"] == "beneficiarios" and b["porcentaje"]]
+                if pcts and len(pcts) == sum(b["seccion"] == "beneficiarios" for b in personas) and sum(pcts) != 100:
+                    dudas.append(f"los porcentajes suman {sum(pcts)} %, no 100 %")
+                puestos.append(f"{len([n for n in nuevos if n[1]])} persona(s) (tabla de la planilla)")
         elif g["tipo"] == "rutagrama":
             poner("Dirección", info["contrato"]["Dirección"], "contrato")
         elif g["tipo"] == "cedula_conyuge":
             ci = (campos.get("Cédula del cónyuge") or ["", ""])[1]
-            d = datos_por_cedula(ci, info["planillas"])
+            d = datos_por_cedula(ci, info["planillas"], info["beneficiarios"])
             poner("Nombre del cónyuge", nombre_carnet, "carnet")
             poner("Nombre del cónyuge", d["nombre"], "seguro de vida")
         elif g.get("hijo"):
             ci = (campos.get("Cédula del hijo") or ["", ""])[1]
             fam = next((h for h in hijos if h.id == g.get("familiar_id")), None)
-            d = datos_por_cedula(ci, info["planillas"])
+            d = datos_por_cedula(ci, info["planillas"], info["beneficiarios"])
             nombre_campo = next((c for c in campos if "nombre" in c.lower()), "")
             if nombre_carnet and d["nombre"] and mismo_nombre(nombre_carnet, d["nombre"]) < 0.6:
                 dudas.append(f"el seguro dice «{d['nombre']}»")

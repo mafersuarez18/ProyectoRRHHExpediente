@@ -93,6 +93,24 @@ def leer_carnet(ruta: Path, indice: int) -> dict:
         return {}
 
 
+def leer_tabla_seguro(ruta: Path, indice: int) -> dict | None:
+    """Tabla de beneficiarios/familiares de una planilla de seguro escaneada (nunca detiene la carga)."""
+    if not ocr_disponible():
+        return None
+    from .tabla_seguro import PPP, leer
+    try:
+        with _PDFIUM:
+            doc = pdfium.PdfDocument(str(ruta))
+            try:
+                imagen = doc[indice].render(scale=PPP / 72).to_pil()
+            finally:
+                doc.close()
+        return leer(imagen)
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo leer la tabla del seguro")
+        return None
+
+
 def render_png(ruta: Path, indice: int, ancho: int = 900) -> bytes:
     with _PDFIUM:
         pdf = pdfium.PdfDocument(str(ruta))

@@ -10,7 +10,7 @@ from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocu
 from . import pdf
 from .clasificador import _por_etiqueta, cedulas, clasificar, extraer_datos, formato_cedula, parece_cedula, similitud
 from .acciones import fecha_documento, registrar_desde_pdf
-from .autollenado import completar
+from .autollenado import completar, es_planilla_seguro
 from .identidad import nombre_en_cedula
 from .completitud import ACCIONES, CEDULA_CONYUGE, tipo_dict
 
@@ -124,6 +124,10 @@ def procesar_carga(carga_id: int) -> None:
             for p in pdf.texto_paginas(STORAGE_DIR / arch["ruta"], avance):
                 paginas.append({"n": len(paginas) + 1, "archivo": a, "indice": p["indice"],
                                 "chars": len(p["texto"].strip()), "ocr": p["ocr"], "texto": p["texto"][:6000]})
+                if p["ocr"] and es_planilla_seguro(p["texto"]):
+                    tabla = pdf.leer_tabla_seguro(STORAGE_DIR / arch["ruta"], p["indice"])
+                    if tabla:
+                        paginas[-1]["tabla"] = tabla
                 if p["ocr"] and parece_cedula(p["texto"]):
                     paginas[-1]["carnet"] = pdf.leer_carnet(STORAGE_DIR / arch["ruta"], p["indice"])
             offset += arch["paginas"]

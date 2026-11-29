@@ -21,10 +21,11 @@ MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6
          "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12}
 RE_CEDULA = re.compile(r"\b([VE])\s*[-.]?\s*(\d{1,2})\.?(\d{3})\.?(\d{3})\b", re.I)
 RE_FECHA = re.compile(r"\b(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4})\b")
-RE_FECHA_TXT = re.compile(r"\b(\d{1,2})\s+de\s+(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
+RE_FECHA_TXT = re.compile(r"\b(\d{1,2})\s+(?:de\s+)?(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
 
 RE_FECHA_DIAS = re.compile(r"\b(\d{1,2})\s+d[ií]as?\s+del\s+mes\s+de\s+(" + "|".join(MESES) + r")\s+(?:de|del)\s+(\d{4})\b", re.I)
 MAX_CHARS_CEDULA = 600
+TITULO = 160  # el título propiamente dicho, después del membrete
 ENCABEZADO = 300  # caracteres del comienzo de la página donde suele estar el título
 
 
@@ -41,8 +42,19 @@ def max_paginas(paginas: str) -> int:
 
 def _posicion(norm: str, clave: str) -> int:
     """Dónde está la palabra clave COMPLETA ("nació" no está en "nacional"). -1 si no está."""
-    m = re.search(rf"(?<!\w){re.escape(normalizar(clave))}(?!\w)", norm)
-    return m.start() if m else -1
+    k = normalizar(clave)
+    m = re.search(rf"(?<!\w){re.escape(k)}(?!\w)", norm)
+    if m:
+        return m.start()
+    # En el título se acepta alguna letra mal leída por el OCR ("NOTIFICACIÓN DE RIESG0S")
+    n = len(k.split())
+    if n >= 3 and len(k) >= 20:  # las cortas se confunden ("centro de trabajo" / "contrato de trabajo")
+        palabras = norm[:ENCABEZADO].split(" ")
+        for i in range(len(palabras) - n + 1):
+            parte = palabras[i:i + n]
+            if SequenceMatcher(None, " ".join(parte), k).ratio() >= 0.88 and all(SequenceMatcher(None, a, b).ratio() >= 0.6 for a, b in zip(parte, k.split())):
+                return len(" ".join(palabras[:i])) + (1 if i else 0)
+    return -1
 
 
 def parece_cedula(texto: str) -> bool:
@@ -52,8 +64,13 @@ def parece_cedula(texto: str) -> bool:
             and sum(p in norm for p in ("venezolan", "apellidos", "nombres", "vencimiento", "expedicion", "nacimiento")) >= 2)
 
 
+def en_titulo(texto: str, hallados: list[str]) -> bool:
+    norm = normalizar(texto)
+    return any(len(k.split()) >= 3 and 0 <= _posicion(norm, k) < TITULO for k in hallados)
+
+
 def puntuar(texto: str, tipos: list[dict]) -> list[tuple[dict, list[str]]]:
-    """[(tipo, palabras_encontradas)] ordenado de mayor a menor coincidencia."""
+    """[(tipo, palabras_encontradas)]: primero el que está en el título de la página; después, el de más coincidencias."""
     norm = normalizar(texto)
     res = []
     for t in tipos:
@@ -62,7 +79,7 @@ def puntuar(texto: str, tipos: list[dict]) -> list[tuple[dict, list[str]]]:
         hallados = [k for k in t["palabras_clave"] if k.strip() and _posicion(norm, k) >= 0]
         if hallados:
             res.append((t, hallados))
-    res.sort(key=lambda x: (len(x[1]), len(x[1]) / max(1, len(x[0]["palabras_clave"]))), reverse=True)
+    res.sort(key=lambda x: (en_titulo(texto, x[1]), len(x[1]), len(x[1]) / max(1, len(x[0]["palabras_clave"]))), reverse=True)
     return res
 
 
@@ -181,7 +198,7 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
             tipo, hallados = ranking[0]
             conf = confianza(len(hallados), len(tipo["palabras_clave"]))
             nota = ""
-            if len(ranking) > 1 and len(ranking[1][1]) == len(hallados):
+            if len(ranking) > 1 and len(ranking[1][1]) == len(hallados) and not en_titulo(p["texto"], hallados):
                 conf = max(40, conf - 20)
                 nota = f"También coincide con «{ranking[1][0]['nombre']}». Verificar tipo."
             continuar = (actual and actual["tipo"] == tipo["key"]

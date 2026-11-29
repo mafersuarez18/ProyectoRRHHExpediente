@@ -134,7 +134,7 @@ def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual))
 # ---------------- Cargas (PDF escaneados de un expediente) ----------------
 
 def carga_dict(c: Carga, con_texto: bool = False) -> dict:
-    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k not in ("texto", "carnet")} for p in c.paginas]
+    paginas = c.paginas if con_texto else [{k: v for k, v in p.items() if k not in ("texto", "carnet", "tabla")} for p in c.paginas]
     return {"id": c.id, "empleado_id": c.empleado_id, "estado": c.estado, "archivos": [{k: a[k] for k in ("nombre", "paginas", "bytes")} for a in c.archivos],
             "paginas": paginas, "grupos": c.grupos, "total_paginas": c.total_paginas, "procesadas": c.procesadas,
             "error": c.error, "ocr": pdf.ocr_disponible(), "creado": c.creado.isoformat() if c.creado else None}

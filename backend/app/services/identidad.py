@@ -48,6 +48,12 @@ def nombre_en_cedula(texto: str) -> str:
     return _limpiar_nombre(f"{nom} {ape}") if nom and ape else ""
 
 
+def _limpio(valor: str) -> str:
+    """El valor si parece texto de verdad; vacío si es ruido (casillas escritas a mano)."""
+    v = re.sub(r"\s+", " ", valor).strip(" .,;:-|")[:120]
+    return v if v and not re.search(r"[^\w\s.,&()/\-]|\d|_", v) and all(len(p) > 2 or p.lower() in MENORES | {"en", "a", "e", "&", "ti"} for p in re.split(r"[\s./]+", v) if p) else ""
+
+
 def _limpiar_nombre(n: str) -> str:
     n = re.sub(r"\s+", " ", n).strip(" .,;:-")
     if len(n.split()) < 2 or re.search(r"\d", n):
@@ -94,6 +100,30 @@ def _iso(valor: str) -> str | None:
         return None
 
 
+CIVILES = {"solter": "Soltero(a)", "casad": "Casado(a)", "concub": "Concubino(a)", "divorc": "Divorciado(a)", "viud": "Viudo(a)"}
+
+
+def _estado_civil(propias: list[dict], paginas: list[dict], tipo_de: dict, ci: str) -> str:
+    """1) En el contrato, el más cercano antes de su cédula (antes puede estar el del representante).
+    2) En las planillas, la palabra que sigue a "Estado civil", aunque haya otras etiquetas en medio. 3) El del carnet."""
+    patron = "(" + "|".join(CIVILES) + r")\w{1,4}\b"
+    for p in propias:
+        vistos = re.findall(r"estado civil\W{0,3}" + patron, normalizar(_antes_de_cedula(p["texto"], ci)))
+        if vistos:
+            return CIVILES[vistos[-1]]
+    for p in paginas:
+        # la ventana corta en "beneficiario" o "conyuge": lo que sigue ya habla de otra persona
+        if tipo_de.get(p["n"]) in ("vida", "ivss", "cedula", "rutagrama", "riesgo"):
+            m = re.search(r"(?:estado|edo)\.? civil(?:(?!beneficiario|conyuge).){0,140}?\b" + patron, normalizar(p["texto"]))
+            if m and (tipo_de.get(p["n"]) != "cedula" or p in propias):
+                return CIVILES[m.group(1)]
+    for p in propias:
+        m = re.search(r"\b" + patron, normalizar(p["texto"])) if tipo_de.get(p["n"]) == "cedula" else None
+        if m:
+            return CIVILES[m.group(1)]
+    return ""
+
+
 def proponer(paginas: list[dict], grupos: list[dict]) -> dict:
     tipo_de = {n: g["tipo"] for g in grupos for n in g["pages"]}
     puntos: dict[str, int] = defaultdict(int)
@@ -108,16 +138,7 @@ def proponer(paginas: list[dict], grupos: list[dict]) -> dict:
     propias.sort(key=lambda p: -PESO.get(tipo_de.get(p["n"]), 1))
     todas = "\n".join(p["texto"] for p in paginas if tipo_de.get(p["n"]) not in ("hijos", "matrimonio"))
     datos = {(g["tipo"], campo): v for g in reversed(grupos) for campo, v in g["fields"] if v}
-    civil = normalizar(_etiqueta(todas, {"estado civil", "edo civil"}))
-    if not civil:
-        # El más cercano antes de su cédula: en un contrato también se dice el del representante de la empresa
-        for p in propias:
-            vistos = re.findall(r"estado civil\W{0,3}(solter|casad|concub|divorc|viud)", normalizar(_antes_de_cedula(p["texto"], ci)))
-            if vistos:
-                civil = vistos[-1]
-                break
-    estado = next((n for pref, n in (("solter", "Soltero(a)"), ("casad", "Casado(a)"), ("concub", "Concubino(a)"), ("divorc", "Divorciado(a)"), ("viud", "Viudo(a)"))
-                   if civil.startswith(pref)), "")
+    estado = _estado_civil(propias, paginas, tipo_de, ci)
     if not estado:
         acta = normalizar("\n".join(p["texto"] for p in paginas if tipo_de.get(p["n"]) == "matrimonio"))
         estado = "" if not acta else "Concubino(a)" if ("concubin" in acta or "union estable" in acta) else "Casado(a)"
@@ -131,10 +152,10 @@ def proponer(paginas: list[dict], grupos: list[dict]) -> dict:
         "id": numero[0].strip(".,;")[:20] if numero else "",
         "nombre": nombre,
         "cedula": ci,
-        "cargo": _etiqueta(todas, {"cargo", "puesto", "puesto de trabajo"})[:120] or info["contrato"]["Cargo"],
+        "cargo": info["contrato"]["Cargo"] or _limpio(_etiqueta(todas, {"cargo", "puesto", "puesto de trabajo"})) or info["cargo_riesgos"] or info["ocupacion"],
         "area": _etiqueta(todas, {"area", "departamento", "gerencia"})[:120],
         "fecha_ingreso": _iso(datos.get(("contrato", "Fecha de inicio"))) or _iso(datos.get(("ivss", "Fecha de ingreso"))) or _iso(info["ingreso"]) or _iso(info["firma"]),
-        "estado_civil": estado or "Soltero(a)",
+        "estado_civil": estado or "Sin indicar",  # nunca suponer uno
         "otras_cedulas": orden[1:6],
     }
 

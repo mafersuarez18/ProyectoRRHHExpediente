@@ -10,12 +10,12 @@ from .models import Ajuste, TipoDocumento
 from .seed import TIPOS
 from .services.clasificador import normalizar
 
-VERSION = "3"
+VERSION = "5"
 CLAVE = "catalogo"
 # Valores por defecto anteriores: solo se reemplazan si siguen iguales (nadie los editó)
 RENOMBRADOS = {"matrimonio": "Acta de matrimonio"}
 CAMPOS = {"contrato": ["Tipo de contrato", "Fecha de inicio"]}
-PAGINAS = {"contrato": "2–4"}
+PAGINAS = {"contrato": "2–4", "riesgo": "1–2", "rutagrama": "1"}
 
 
 def actualizar(db: Session, forzar: bool = False) -> list[str]:

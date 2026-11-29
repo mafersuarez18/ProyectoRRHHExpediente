@@ -101,7 +101,7 @@ def test_autollenado_cruza_documentos():
     assert d["contrato"] == {"Tipo de contrato": "Tiempo indeterminado", "Cargo": "Tecnico de Soporte", "Fecha de inicio": "25/04/2005"}
     assert d["hijos"]["Nombre del hijo"] == "Leo Andres Luna Diaz" and d["hijos"]["Fecha de nacimiento"] == "19/02/2003"  # la del seguro, no la mal leída
     assert d["ivss"] == {"Cédula": "V-13.111.222", "Fecha de ingreso": "25/04/2005"}
-    assert d["vida"]["Beneficiarios"] == "LUNA DIAZ LEO ANDRES (Hijo)".title().replace("(Hijo)", "(Hijo)") and d["rutagrama"]["Dirección"] == "Calle 1, Edificio Sol, Apto. 2"
+    assert d["vida"] == {"Beneficiario 1": "Luna Diaz Leo Andres · Hijo · V-29.111.222 · 19/02/2003"} and d["rutagrama"]["Dirección"] == "Calle 1, Edificio Sol, Apto. 2"
     assert all("verifique" in x["nota"] for x in grupos)
     # si el contrato y el seguro no coinciden en la fecha, se avisa
     paginas[3]["texto"] = vida.replace("25/04/2005 99", "03/05/2004 99")
@@ -122,3 +122,98 @@ def test_fecha_del_carnet_se_vota_por_digito():
     assert _votar_fecha([("19/02/2003", 50), ("19/05/2003", 90), ("19/02/2009", 60), ("19/02/2003S", 10)])[0] == "19/02/2003"
     assert _votar_fecha([("19/02/2003", 50)] * 4) == ("19/02/2003", True)
     assert _votar_fecha([("1950520085", 50)]) == ("", False)
+
+
+def test_estado_civil_sale_del_contrato_aunque_la_planilla_venga_pegada():
+    from app.services.identidad import proponer
+    contrato = ("representada por la ciudadana MARTA RUIZ, venezolana, mayor de edad, de estado civil soltera, titular de la Cédula No. 9.111.222 y por la otra, "
+                "Hugo Luis Rey Sanz, quien es venezolano, mayor de edad, de estado civil casado, titular de la Cédula de Identidad No. V- 12.345.678")
+    vida = "SEGURO DE VIDA\nEstado Civil: Ocupación: Ejecutivo\nNacimiento:01-02-1970 | {} de Cuentas.\nV-12.345.678\nBeneficiarios\nLuz Rey Soltera"
+    g = [{"tipo": "contrato", "pages": [1], "fields": []}, {"tipo": "vida", "pages": [2], "fields": []}]
+    p = proponer([{"n": 1, "texto": contrato}, {"n": 2, "texto": vida.format("CASADO")}], g)
+    assert (p["nombre"], p["estado_civil"], p["cargo"]) == ("Hugo Luis Rey Sanz", "Casado(a)", "Ejecutivo de Cuentas")
+    # sin contrato, vale la planilla; sin ninguno, no se supone
+    solo = [{"tipo": "vida", "pages": [1], "fields": []}]
+    assert proponer([{"n": 1, "texto": vida.format("DIVORCIADO")}], solo)["estado_civil"] == "Divorciado(a)"
+    assert proponer([{"n": 1, "texto": "Póliza V-12.345.678"}], solo)["estado_civil"] == "Sin indicar"
+
+
+def test_documentos_largos_con_titulo_mal_leido():
+    from app.seed import TIPOS as T
+    tipos = [{"key": k, "nombre": n, "regla": r, "paginas": pg, "palabras_clave": kw, "campos": []} for k, n, _, _, r, pg, kw, _, _ in T]
+    relleno = " texto general de la empresa y sus condiciones" * 15
+    textos = ["SOLICITUD DE SEGURO DE VIDA beneficiarios" + relleno, "RECORRIDO HABITUAL DEL TRABAJADOR trayecto" + relleno, "RECORRIDO HABITUAL DEL TRABAJADOR" + relleno,
+              "en su dirección de habitación o en su recorrido" + relleno, "NOTIFICACION DE RIESG0$ LABORALES" + relleno, "NOTIFICACIÓN DE RIESGOS LABORALES" + relleno,
+              relleno + " NOTIFICACIÓN DE RIESGOS LOPCYMAT", "NOTIFICACIÓN DE RIESGOS LABORALES" + relleno]
+    g = clasificar([{"n": i, "texto": t} for i, t in enumerate(textos, 1)], tipos)
+    assert [(x["tipo"], x["pages"]) for x in g] == [("vida", [1]), ("rutagrama", [2, 3, 4]), ("riesgo", [5, 6, 7, 8])]
+
+
+def test_titulo_parecido_no_confunde_y_ruido_no_es_cargo():
+    from app.services.clasificador import _posicion
+    from app.services.identidad import _limpio
+    assert _posicion("el recorrido hasta su centro de trabajo", "Contrato de trabajo") == -1
+    assert _posicion("notificacion de riesg0$ laborales", "Notificación de riesgos") == 0
+    assert _limpio("Analista de Datos") == "Analista de Datos" and _limpio("Téc. de Soporte & TI")
+    assert _limpio("Ejx: DE x /t.o '") == "" and _limpio("Eje DE x /t.o") == ""
+
+
+def test_beneficiarios_con_guiones():
+    from app.services.autollenado import beneficiarios
+    assert beneficiarios("ROJAS PINO LIA 03-04-2006 | 31.222.333\n")[0] == {"nombre": "Rojas Pino Lia", "parentesco": "", "par": "", "nacimiento": "03/04/2006", "cedula": "V-31.222.333"}
+
+
+def test_varios_beneficiarios_y_familiares_en_campos_separados():
+    from app.services.autollenado import completar
+    fila = lambda n, p, ci, pct="", seg=True: {"nombre": n, "parentesco": p, "nacimiento": "01/02/1990", "nacimiento_segura": seg, "cedula": ci, "porcentaje": pct}
+    paginas = [{"n": 1, "texto": "", "tabla": {"seccion": "beneficiarios", "filas": [fila("SOL ANA", "Cónyuge", "10111222", "60"), fila("SOL LEO", "Hijo", "30111222", "30")]}},
+               {"n": 2, "texto": "", "tabla": {"seccion": "familiares", "filas": [fila("REY LUZ", "Madre", "3111222"), fila("", "Padre", "3222111", seg=False)]}},
+               {"n": 3, "texto": "póliza"}]
+    g = lambda *n: {"tipo": "vida", "pages": list(n), "nota": "No se pudo leer: Beneficiarios.", "fields": [["Beneficiarios", ""]]}
+    grupos = [g(1, 2), g(3)]
+    completar(grupos, paginas)
+    assert grupos[0]["fields"] == [["Beneficiario 1", "Sol Ana · Cónyuge · V-10.111.222 · 01/02/1990 · 60 %"], ["Beneficiario 2", "Sol Leo · Hijo · V-30.111.222 · 01/02/1990 · 30 %"],
+                                   ["Familiar directo 1", "Rey Luz · Madre · V-3.111.222 · 01/02/1990"], ["Familiar directo 2", "(nombre ilegible) · Padre · V-3.222.111 · 01/02/1990"]]
+    assert "suman 90 %" in grupos[0]["nota"] and "Familiar directo 2 se lee con dificultad" in grupos[0]["nota"]
+    assert grupos[1]["fields"] == [["Beneficiarios", ""]]  # otro documento de seguro no hereda los beneficiarios
+
+
+def test_lee_tabla_de_seguro_escaneada(tmp_path):
+    import pytest
+    import pypdfium2 as pdfium
+    from fpdf import FPDF
+    from app.services import pdf, tabla_seguro
+    if not pdf.ocr_disponible():
+        pytest.skip("sin Tesseract")
+    d = FPDF(); d.add_page(); d.set_font("Helvetica", size=11); d.set_line_width(0.4)
+    d.set_xy(25, 60); d.cell(0, 6, "Beneficiarios", new_x="LMARGIN", new_y="NEXT")
+    anchos = (60, 28, 27, 27, 25)
+    personas = [("Rojas Pino Elena", "Cónyuge", "15-06-1970", "10.222.333", "50 %"), ("Luna Rojas Mateo", "Hijo", "04-11-2003", "30.222.333", "25 %"),
+                ("Luna Rojas Carla", "Hija", "21-08-2006", "32.555.444", "25 %"), ("",) * 5, ("",) * 5]
+    for k, fila in enumerate([("Apellidos y Nombres", "Parentesco", "Nacimiento", "C.I. Nro.", "Beneficiario"), *personas]):
+        d.set_xy(25, 68 + 8 * k)
+        for a, x in zip(anchos, fila):
+            d.cell(a, 8, x, border=1)
+    ruta = tmp_path / "t.pdf"; d.output(str(ruta))
+    doc = pdfium.PdfDocument(str(ruta)); im = doc[0].render(scale=300 / 72).to_pil(); doc.close()
+    r = tabla_seguro.leer(im)
+    assert r["seccion"] == "beneficiarios"
+    assert [(normalizar(f["nombre"]), f["parentesco"], f["nacimiento"], f["cedula"], f["porcentaje"]) for f in r["filas"]] == [
+        ("rojas pino elena", "Cónyuge", "15/06/1970", "10222333", "50"), ("luna rojas mateo", "Hijo", "04/11/2003", "30222333", "25"),
+        ("luna rojas carla", "Hija", "21/08/2006", "32555444", "25")]
+
+
+def test_el_titulo_manda_y_cierre_del_rutagrama():
+    from app.seed import TIPOS as T
+    from app.services.autollenado import cargo_riesgos
+    tipos = [{"key": k, "nombre": n, "regla": r, "paginas": pg, "palabras_clave": kw, "campos": []} for k, n, _, _, r, pg, kw, _, _ in T]
+    relleno = " texto general de la empresa y sus condiciones" * 15
+    cierre = "* Metro de Caracas (Estaciones)\nMe comprometo a notificar cualquier cambio; se entenderá como “mi recorrido habitual”, el indicado. Cargo: X"
+    textos = ["Autorización. El Cuadro de la Póliza" + relleno,  # menciona una póliza
+              "J-000-0\nNOTIFICACIÓN DE RIESGOS LABORALES\n" + relleno + " póliza y beneficiarios del seguro de vida",  # el título manda
+              cierre]
+    g = clasificar([{"n": i, "texto": t} for i, t in enumerate(textos, 1)], tipos)
+    assert [(x["tipo"], x["pages"]) for x in g] == [("vida", [1]), ("riesgo", [2]), ("rutagrama", [3])]
+    g = clasificar([{"n": 1, "texto": "RECORRIDO HABITUAL DEL TRABAJADOR" + relleno}, {"n": 2, "texto": cierre}], tipos)
+    assert [(x["tipo"], x["pages"]) for x in g] == [("rutagrama", [1, 2])]
+    assert cargo_riesgos("el desempeño de su actividad laboral\ncomo LÍDER DE ÁREA de la empresa, así") == "Líder de Área"
