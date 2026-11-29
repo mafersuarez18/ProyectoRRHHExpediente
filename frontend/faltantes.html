@@ -26,8 +26,8 @@
       </div>
       <div class="flex items-center gap-4 text-[11px] text-cg-70"><span class="flex items-center gap-1"><span class="ms fill text-ok text-[16px]">check_circle</span>Tiene</span><span class="flex items-center gap-1"><span class="ms fill text-er text-[16px]">cancel</span>Falta</span><span class="flex items-center gap-1"><span class="ms text-wr-tx text-[16px]">schedule</span>Por revisar</span><span class="flex items-center gap-1"><span class="ms text-cg-50 text-[16px]">remove</span>No aplica</span></div>
     </div>
-    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[1100px]">
-      <thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-12" id="th"></tr></thead>
+    <div id="caja" class="overflow-x-auto"><table class="w-full text-sm min-w-[1100px]">
+      <thead><tr class="text-[11px] uppercase tracking-wider h-12" id="th"></tr></thead>
       <tbody id="tb" class="divide-y divide-cg-20"></tbody></table></div>
     <div class="px-4 py-3 bg-cg-10 text-xs text-cg-70" id="foot"></div>
   </section>
@@ -49,7 +49,18 @@ App.ready(async D => {
       <div class="flex items-baseline gap-1"><span class="text-2xl font-light">${p}%</span><span class="text-[11px] text-cg-60">completo</span></div><div class="h-1.5 bg-cg-10 mt-2"><div class="bar h-full" style="background:${App.pctColor(p)}" data-w="${p}"></div></div><div class="text-[11px] mt-2 ${f ? 'text-er-tx' : 'text-ok-tx'}">${f ? `Faltan ${f}` : 'Sin faltantes'}</div></button>`;
   }).join('');
 
-  $('th').innerHTML = `<th class="px-4 text-left sticky left-0 bg-[#ececec] z-10">Empleado</th>${T.map(t => `<th class="px-2 text-center ${tipo === t.key ? 'bg-ib-20/60 text-ib-80' : ''}"><div class="flex flex-col items-center gap-0.5"><span class="ms text-[16px]">${t.icon}</span><span class="normal-case tracking-normal font-medium">${App.esc(t.corto)}</span></div></th>`).join('')}<th class="px-4 text-left">Completitud</th>`;
+  $('th').innerHTML = `<th class="px-4 text-left sticky left-0 bg-[#ececec] z-30">Empleado</th>${T.map(t => `<th class="px-2 py-1.5 text-center sticky z-20 ${tipo === t.key ? 'bg-ib-20 text-ib-80' : 'bg-[#ececec]'}"><div class="flex flex-col items-center gap-0.5"><span class="ms text-[16px]">${t.icon}</span><span class="normal-case tracking-normal font-medium">${App.esc(t.corto)}</span></div></th>`).join('')}<th class="px-4 text-left sticky z-20 bg-[#ececec]">Completitud</th>`;
+
+  // El encabezado acompaña al bajar. Si la tabla cabe a lo ancho, se queda bajo la barra superior;
+  // si no cabe, el cuadro se desplaza por dentro (un cuadro con desplazamiento lateral no puede fijarse a la página).
+  const fijar = () => {
+    const caja = $('caja'); caja.style.overflow = 'auto'; const cabe = caja.scrollWidth <= caja.clientWidth;
+    caja.style.overflow = cabe ? 'visible' : 'auto';
+    caja.style.maxHeight = cabe ? '' : 'calc(100vh - 130px)';
+    document.querySelectorAll('#th th').forEach(h => { h.style.top = cabe ? '48px' : '0'; });
+  };
+  addEventListener('resize', fijar); document.fonts.ready.then(fijar);
+  new ResizeObserver(fijar).observe(document.querySelector('#caja table')); // al cargar letras y estilos cambia el ancho
 
   const render = () => {
     const bad = s => s === 'falta' || (inclRev && s === 'rev');
@@ -60,6 +71,7 @@ App.ready(async D => {
       ${T.map(t => { const c = App.cell(e, t.key); return `<td class="text-center ${tipo === t.key ? 'bg-ib-10/70' : ''}" title="${App.esc(t.nombre)}: ${{ ok: 'Tiene', falta: 'Falta', rev: 'Por revisar', na: 'No aplica' }[c]}">${ICON[c]}</td>`; }).join('')}
       <td class="px-4 py-2.5 w-44"><div class="flex items-center gap-2"><div class="h-1.5 bg-cg-10 flex-1"><div class="bar h-full" style="background:${App.pctColor(s.pct)}" data-w="${s.pct}"></div></div><span class="mono text-xs w-9 text-right">${s.pct}%</span></div></td></tr>`; }).join('') || '<tr><td colspan="${T.length + 2}" class="py-14 text-center text-cg-60"><span class="ms fill text-ok text-[40px] block mb-1">task_alt</span>Ningún empleado tiene ese documento pendiente.</td></tr>';
     $('foot').innerHTML = `Mostrando <strong>${list.length}</strong> empleados activos${tipo && App.tipo(tipo) ? ` a los que les falta <strong>${App.esc(App.tipo(tipo).nombre)}</strong>` : ''}.`;
+    fijar();
     App.animate($('tb'));
   };
   $('tipo').addEventListener('change', () => { location.search = $('tipo').value ? '?tipo=' + $('tipo').value : ''; });
