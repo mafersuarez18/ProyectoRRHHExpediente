@@ -37,7 +37,7 @@ def revisar() -> list[dict]:
     from . import manuscrito
     tess = BASE_DIR / "tessdata"
     filas = [
-        ("Tesseract OCR 5.4 (texto impreso escaneado)", _tesseract(), "powershell -ExecutionPolicy Bypass -File backend\\instalar_ocr.ps1"),
+        ("Tesseract OCR 5.4 (texto impreso escaneado)", _tesseract(), "powershell -ExecutionPolicy Bypass -File backend\\tools\\instalar_ocr.ps1"),
         (f"Idioma español de Tesseract ({OCR_LANG})", _archivo(tess / f"{OCR_LANG}.traineddata"), "viene en el repositorio: git pull"),
         ("Detección de páginas giradas (osd)", _archivo(tess / "osd.traineddata"), "se copia sola al iniciar si Tesseract está instalado"),
         ("NumPy (limpieza de tablas escaneadas)", _importa("numpy"), "backend\\.venv\\Scripts\\python -m pip install -r backend\\requirements.txt"),

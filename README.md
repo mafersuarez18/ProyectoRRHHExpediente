@@ -4,7 +4,7 @@ Sistema local para digitalizar los expedientes del personal. Hace lo siguiente:
 
 - Sube uno o varios PDF por empleado (hasta 20 a la vez); el sistema separa y clasifica cada documento y alguien lo confirma.
 - Calcula los documentos faltantes.
-- Asocia los bonos y el beneficio de acciones por año, desde 2018.
+- Asocia los bonos y el beneficio de acciones por año (el primer año se elige en la pantalla; por defecto 2018).
 - Registra empleados nuevos a partir de sus PDF.
 - Avisa si está la cédula del cónyuge pero falta el acta de matrimonio o concubinato.
 - Avisa de los hijos que cumplen 21 años (seguro).
@@ -32,8 +32,12 @@ ProyectoRRHHexpedientes/
 │   │       ├── pdf.py           texto, OCR local, miniaturas, separar páginas
 │   │       └── excel.py         importación/exportación
 │   ├── tests/          pruebas automáticas (pytest)
-│   ├── tools/generar_ejemplos.py   PDF ficticios para probar
-│   ├── iniciar.bat     doble clic para arrancar en Windows
+│   ├── tools/          scripts de apoyo (OCR, escritura a mano, acceso directo, verificar, ejemplos)
+│   ├── hooks/          revisión automática después de cada git pull
+│   ├── instalar.ps1    instalar desde cero
+│   ├── actualizar.bat  actualizar (git pull + tecnologías)
+│   ├── detener.bat     apagar el servidor
+│   ├── abrir.vbs       lo usa el acceso directo del escritorio
 │   └── .env.example    configuración (copiar como .env)
 ├── frontend/           pantallas (HTML + JS, sin compilación) conectadas a la API
 └── prototipo/          maqueta estática original (solo para presentaciones)
@@ -57,15 +61,19 @@ Doble clic en `backend\actualizar.bat` (apaga, `git pull`, revisa dependencias y
 
 ## Uso diario
 
-- **Abrir:** acceso directo **"Expedientes RRHH"** del escritorio ([backend/abrir.vbs](backend/abrir.vbs)). Si el servidor está apagado, lo enciende en segundo plano. Para volver a crear el acceso directo: `powershell -ExecutionPolicy Bypass -File backend\crear_acceso_directo.ps1`.
+- **Abrir:** acceso directo **"Expedientes RRHH"** del escritorio ([backend/abrir.vbs](backend/abrir.vbs)). Si el servidor está apagado, lo enciende en segundo plano. Para volver a crear el acceso directo: `powershell -ExecutionPolicy Bypass -File backend\tools\crear_acceso_directo.ps1`.
 - **Apagar:** `backend\detener.bat`.
 - **Registro del servidor:** `backend\logs\servidor.log`.
 
 ## Arrancar manualmente (alternativa)
 
-1. Instale Python 3.11 o superior.
-2. Haga doble clic en `backend/iniciar.bat`. La primera vez instala las dependencias.
-3. Se abre http://127.0.0.1:8000. Entre con:
+Con el sistema ya instalado (`instalar.ps1`), desde la carpeta `backend`:
+
+```
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Se abre en http://127.0.0.1:8000. Entre con:
    - Usuario: `admin`
    - Contraseña: `Cambiar.2026`
 
@@ -94,7 +102,7 @@ Por defecto el sistema usa SQLite (`backend/data/rrhh.db`) para funcionar sin in
    DATABASE_URL=postgresql+psycopg://rrhh:una-clave-segura@localhost:5432/expedientes
    STORAGE_DIR=D:\ExpedientesRRHH\archivos
    ```
-3. Reinicie `iniciar.bat`. Las tablas, el catálogo de documentos y el usuario `admin` se crean solos.
+3. Reinicie el sistema (`backend\detener.bat` y luego el acceso directo). Las tablas, el catálogo de documentos y el usuario `admin` se crean solos.
 
 No hay que cambiar código. Toda la aplicación usa SQLAlchemy, así que funciona igual con los dos motores.
 

@@ -32,6 +32,36 @@ logging.getLogger("uvicorn.access").addFilter(_OcultarToken())
 
 
 
+def _reanudar_interrumpidas() -> None:
+    """Cargas y lotes que quedaron "procesando" porque el servidor se apagó a mitad: se vuelven a leer solos."""
+    import threading
+
+    from .models import Accion, Bono, Carga, LoteAccion, LoteBono
+    from .services import bonos as svc_bonos, cargas as svc_cargas
+    tareas = []
+    with SessionLocal() as db:
+        for c in db.query(Carga).filter(Carga.estado == "procesando"):
+            c.procesadas = 0
+            tareas.append((svc_cargas.procesar_carga, (c.id,)))
+        for Lote, Registro, clase in ((LoteBono, Bono, "bono"), (LoteAccion, Accion, "accion")):
+            for l in db.query(Lote).filter(Lote.estado == "procesando"):
+                db.query(Registro).filter(Registro.lote_id == l.id, Registro.empleado_id.is_(None)).delete(synchronize_session=False)
+                l.procesadas = 0
+                tareas.append((svc_bonos.procesar_lote, (l.id, clase)))
+        db.commit()
+    if not tareas:
+        return
+    logging.getLogger("rrhh").info("Reanudando %d lectura(s) interrumpida(s) por un apagado", len(tareas))
+
+    def correr():
+        for f, args in tareas:
+            try:
+                f(*args)
+            except Exception:  # noqa: BLE001
+                logging.getLogger("rrhh").exception("No se pudo reanudar %s%s", f.__name__, args)
+    threading.Thread(target=correr, name="reanudar", daemon=True).start()
+
+
 @asynccontextmanager
 async def _vida(_: FastAPI):
     crear_tablas()
@@ -39,6 +69,7 @@ async def _vida(_: FastAPI):
         sembrar_base(db)
         for cambio in actualizar_catalogo(db):
             logging.getLogger("rrhh.catalogo").info(cambio)
+    _reanudar_interrumpidas()
     yield
 
 

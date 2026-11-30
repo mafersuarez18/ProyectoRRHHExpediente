@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import STORAGE_DIR
 from ..db import get_db
-from ..models import Accion, AnioAccion, AnioBono, Bono, Empleado, LoteAccion, LoteBono, Usuario
+from ..models import Accion, Ajuste, AnioAccion, AnioBono, Bono, Empleado, LoteAccion, LoteBono, Usuario
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import pdf
 from ..services import hojas
@@ -17,7 +17,17 @@ from ..services.bonos import procesar_lote
 from ..services.clasificador import formato_cedula
 from .empleados import EmpleadoIn, crear_empleado
 
-PRIMER_ANIO = 2018
+PRIMER_ANIO = 2018  # desde dónde se muestran los años si no se indica otro (se cambia en la pantalla)
+ANIO_MINIMO = 1950
+
+
+def _anio_valido(anio: int) -> None:
+    if not ANIO_MINIMO <= anio <= date.today().year:
+        raise HTTPException(400, f"El año debe estar entre {ANIO_MINIMO} y {date.today().year}")
+
+
+class PrimerAnio(BaseModel):
+    anio: int
 
 
 class AnioPatch(BaseModel):
@@ -60,6 +70,26 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
     """Los bonos y el beneficio de acciones funcionan igual: PDF por año que se reparten entre los empleados."""
     router = APIRouter(prefix=f"/api/{carpeta}", tags=[carpeta])
 
+    clave_primer = f"primer_anio_{carpeta}"
+
+    def primer_anio(db: Session) -> int:
+        """El año elegido en la pantalla, o uno anterior si ya hay documentos de antes."""
+        a = db.get(Ajuste, clave_primer)
+        elegido = int(a.valor) if a and a.valor.isdigit() else PRIMER_ANIO
+        con_datos = [x for x in (db.query(func.min(Anio.anio)).scalar(), db.query(func.min(Lote.anio)).scalar(),
+                                 db.query(func.min(Registro.anio)).scalar()) if x]
+        return min([elegido, *con_datos])
+
+    @router.put("/primer-anio")
+    def cambiar_primer_anio(body: PrimerAnio, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        _anio_valido(body.anio)
+        a = db.get(Ajuste, clave_primer) or Ajuste(clave=clave_primer)
+        a.valor = str(body.anio)
+        db.add(a)
+        registrar(db, u.usuario, clase, f"{titulo}: se muestran los años desde {body.anio}")
+        db.commit()
+        return {"primer_anio": primer_anio(db)}
+
     @router.get("/anios")
     def anios(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
         hoy = date.today().year
@@ -68,7 +98,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         reg = dict(db.query(Registro.anio, func.count(Registro.id)).group_by(Registro.anio).all())
         asig = dict(db.query(Registro.anio, func.count(Registro.id)).filter(Registro.empleado_id.isnot(None)).group_by(Registro.anio).all())
         salida = []
-        for y in range(PRIMER_ANIO, hoy + 1):
+        for y in range(primer_anio(db), hoy + 1):
             origen = meta[y].origen if y in meta else ("En curso" if y == hoy else "Digital" if lotes.get(y) else "Físico pendiente")
             salida.append({"anio": y, "origen": origen, "docs": lotes.get(y, 0), "registros": reg.get(y, 0), "asignados": asig.get(y, 0),
                            "nota": meta[y].nota if y in meta else ""})
@@ -76,6 +106,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
 
     @router.put("/anios/{anio}")
     def marcar_anio(anio: int, body: AnioPatch, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        _anio_valido(anio)
         a = db.get(Anio, anio) or Anio(anio=anio)
         a.origen, a.nota = body.origen, body.nota
         db.add(a)
@@ -155,6 +186,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
     async def bono_individual(empleado_id: str = Form(...), anio: int = Form(...), tipo_bono: str = Form(...), fecha: str = Form(""),
                               archivo: UploadFile | None = File(None), db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
         """Registra un bono (o acción) de UN empleado (ya se sabe a quién pertenece). El PDF de soporte es opcional."""
+        _anio_valido(anio)
         e = db.get(Empleado, empleado_id)
         if not e:
             raise HTTPException(404, "Empleado no encontrado")
@@ -200,6 +232,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
     @router.post("/lotes", status_code=201)
     async def subir_lote(background: BackgroundTasks, anio: int = Form(...), tipo_bono: str = Form(...), origen: str = Form("Digital"),
                          archivos: list[UploadFile] = File(...), db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        _anio_valido(anio)
         creados = []
         for a in archivos:
             contenido = await a.read()

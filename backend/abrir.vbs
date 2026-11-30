@@ -1,6 +1,6 @@
 ' Expedientes RRHH - abre el sistema en el navegador.
 ' Si el servidor no esta encendido, lo enciende en segundo plano (sin ventana) y espera a que responda.
-' Lo usa el acceso directo del escritorio (ver crear_acceso_directo.ps1).
+' Lo usa el acceso directo del escritorio (ver tools\crear_acceso_directo.ps1).
 Option Explicit
 Dim sh, fso, dir, url, i
 Set sh = CreateObject("WScript.Shell")

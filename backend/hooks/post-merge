@@ -9,7 +9,7 @@ export PYTHONIOENCODING=utf-8
 echo ""
 echo "==> Expedientes RRHH: revisando las tecnologias necesarias despues del git pull"
 "$PY" -m pip install --quiet --disable-pip-version-check -r requirements.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File instalar_ocr.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/instalar_ocr.ps1
 "$PY" tools/instalar_manuscrito.py
 if ! "$PY" tools/verificar_requisitos.py; then
   echo ""

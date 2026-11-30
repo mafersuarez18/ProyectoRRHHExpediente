@@ -18,7 +18,7 @@
     else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
     let r;
     try { r = await fetch(path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body }); }
-    catch (e) { App.toast('No hay conexión con el servidor', 'er', 'Verifique que el servicio esté encendido.'); throw e; }
+    catch (e) { if (!opts.quiet) App.toast('No hay conexión con el servidor', 'er', 'Verifique que el servicio esté encendido.'); throw e; }
     if (r.status === 401 && !path.startsWith('/api/auth/login')) { App.salir(); throw Object.assign(new Error('Sesión vencida'), { status: 401 }); }
     if (!r.ok) {
       let msg = 'Error ' + r.status, detail = null;
@@ -150,7 +150,7 @@
   App.thumb = (tipo, cls = 'w-16 h-20') => `<div class="${cls} bg-white border border-cg-20 p-1.5 overflow-hidden shrink-0">${tipo !== null && tipo !== undefined ? `<div class="h-1.5 w-2/3 mx-auto bg-cg-60 mb-1.5"></div>` : ''}${Array.from({ length: 7 }, (_, i) => `<div class="bg-cg-30" style="height:2px;margin-bottom:3px;width:${W[i]}%"></div>`).join('')}</div>`;
 
   /* ---------- Toasts ---------- */
-  App.toast = (msg, type = 'ok', sub = '') => {
+  App.toast = (msg, type = 'ok', sub = '', ms = 3800) => {
     let w = document.querySelector('.toast-wrap');
     if (!w) { w = document.createElement('div'); w.className = 'toast-wrap'; document.body.appendChild(w); }
     const col = { ok: ['#24a148', 'check_circle'], info: ['#0f62fe', 'info'], wr: ['#f1c21b', 'warning'], er: ['#da1e28', 'error'] }[type];
@@ -159,8 +159,60 @@
     el.style.borderLeft = `4px solid ${col[0]}`;
     el.innerHTML = `<span class="ms fill" style="color:${col[0]}">${col[1]}</span><div class="flex-1"><div class="text-sm font-semibold">${msg}</div>${sub ? `<div class="text-xs text-cg-70 mt-0.5">${sub}</div>` : ''}</div>`;
     w.appendChild(el);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 250); }, 3800);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 250); }, ms);
   };
+
+  /* ---------- Lecturas en segundo plano: se ven en la barra superior y avisan al terminar ---------- */
+  App.tareas = (() => {
+    const CLAVE = 'rrhh_tareas_en_curso';
+    let lista = [], timer = null, abierto = false;
+    const leer = () => { try { return JSON.parse(localStorage.getItem(CLAVE) || '[]'); } catch (e) { return []; } };
+    const guardar = v => { try { localStorage.setItem(CLAVE, JSON.stringify(v)); } catch (e) {} };
+    const pct = t => t.total ? Math.min(100, Math.round(t.procesadas / t.total * 100)) : 0;
+    const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pintar = () => {
+      const btn = document.getElementById('tareas-btn'), pan = document.getElementById('tareas-pan');
+      if (!btn) return;
+      const activas = lista.filter(t => t.estado === 'procesando');
+      btn.hidden = !activas.length && !abierto;
+      document.getElementById('tareas-txt').textContent = activas.length === 1 ? `Leyendo… ${pct(activas[0])}%` : activas.length ? `${activas.length} lecturas en curso` : 'Lecturas';
+      pan.hidden = !abierto;
+      if (!abierto) return;
+      pan.innerHTML = `<div class="px-4 py-3 border-b border-cg-20 flex items-center justify-between"><span class="font-semibold text-sm">Lecturas en segundo plano</span><button data-tcerrar class="p-1 hover:bg-cg-10"><span class="ms text-[18px]">close</span></button></div>
+        <p class="px-4 pt-3 text-xs text-cg-70">Puede seguir usando el sistema mientras tanto. Le avisaremos aquí al terminar.</p>
+        <div class="max-h-[60vh] overflow-y-auto divide-y divide-cg-20">${lista.length ? lista.map(t => `<a href="${e(t.url)}" class="block px-4 py-3 hover:bg-cg-10">
+          <div class="flex items-center gap-2"><span class="ms text-[16px] ${t.estado === 'procesando' ? 'text-ib-60' : t.estado === 'error' ? 'text-er' : 'text-ok-tx'}">${t.estado === 'procesando' ? 'hourglass_top' : t.estado === 'error' ? 'error' : 'check_circle'}</span><span class="text-sm font-medium flex-1 truncate">${e(t.titulo)}</span>${t.estado === 'procesando' ? `<span class="mono text-xs">${pct(t)}%</span>` : ''}</div>
+          ${t.estado === 'procesando' ? `<div class="h-1.5 bg-cg-10 mt-2"><div class="h-full bg-ib-60" style="width:${pct(t)}%"></div></div><div class="text-[11px] text-cg-60 mt-1">${t.procesadas} de ${t.total || '…'} páginas</div>`
+            : `<div class="text-xs ${t.estado === 'error' ? 'text-er-tx' : 'text-cg-70'} mt-1 pl-6">${e(t.estado === 'error' ? t.error || 'Hubo un error al leer' : t.resultado || 'Terminado')} · <span class="text-ib-60">ver en ${e(t.donde)}</span></div>`}</a>`).join('') : '<p class="px-4 py-4 text-sm text-cg-60">No hay lecturas recientes.</p>'}</div>`;
+    };
+    const avisar = t => {
+      const link = `<a href="${e(t.url)}" class="text-ib-60 font-semibold hover:underline">Consultar en ${e(t.donde)}</a>`;
+      if (t.estado === 'error') App.toast(`No se pudo terminar: ${e(t.titulo)}`, 'er', `${e(t.error)} ${link}`, 12000);
+      else App.toast(`Listo: ${e(t.titulo)}`, 'ok', `${e(t.resultado || 'Se cargó con éxito.')} ${link}`, 12000);
+    };
+    const refrescar = async () => {
+      clearTimeout(timer);
+      try {
+        const r = await App.api('/api/tareas', { quiet: true });
+        lista = r.tareas;
+        const antes = leer(), ahora = lista.filter(t => t.estado === 'procesando').map(t => t.clave);
+        lista.filter(t => antes.includes(t.clave) && t.estado !== 'procesando').forEach(avisar);
+        guardar(ahora);
+        pintar();
+        timer = setTimeout(refrescar, ahora.length ? 3000 : 20000);
+      } catch (err) { timer = setTimeout(refrescar, 30000); }
+    };
+    const iniciar = () => {
+      document.addEventListener('click', ev => {
+        if (ev.target.closest('#tareas-btn')) { abierto = !abierto; pintar(); return; }
+        if (ev.target.closest('[data-tcerrar]') || (abierto && !ev.target.closest('#tareas-pan'))) { abierto = false; pintar(); }
+      });
+      refrescar();
+    };
+    /** La pantalla que lanzó la lectura ya mostró el resultado: no repetir el aviso */
+    const visto = clave => guardar(leer().filter(k => k !== clave));
+    return { iniciar, refrescar, visto };
+  })();
 
   /* ---------- Panel lateral ---------- */
   App.drawer = (title, body, foot = '', width = 'max-w-xl') => {
@@ -234,6 +286,8 @@
       <span class="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#1f3024] text-[#42be65] text-[11px] font-medium" title="La base de datos y los archivos se guardan en un servidor interno. No se usa la nube."><span class="ms text-[14px]">lock</span>Datos almacenados localmente</span>
       <form id="gsearch" class="flex-1 max-w-xl mx-auto hidden md:block"><div class="relative"><span class="ms absolute left-2 top-1.5 text-cg-50 text-[18px]">search</span><input name="q" class="w-full h-8 pl-8 pr-3 bg-cg-90 text-white placeholder:text-cg-50 text-sm border-0" placeholder="Buscar por nombre, cédula o N° de empleado…" autocomplete="off"/></div></form>
       <div class="flex items-center gap-3 ml-auto">
+        <div class="relative"><button id="tareas-btn" hidden class="h-8 px-2.5 bg-cg-90 hover:bg-cg-80 text-xs flex items-center gap-1.5" title="Lecturas en segundo plano"><span class="ms text-[17px] animate-spin text-ib-40">progress_activity</span><span id="tareas-txt"></span></button>
+          <div id="tareas-pan" hidden class="absolute right-0 top-10 w-[22rem] max-w-[calc(100vw-2rem)] bg-white text-cg-100 shadow-2xl z-[70]"></div></div>
         <a href="bandeja.html" class="relative p-1 hover:bg-cg-80" title="Pendientes de revisión"><span class="ms">notifications</span><span data-badge class="absolute -top-0.5 -right-0.5 bg-er text-white text-[10px] font-bold min-w-[16px] h-4 px-1 flex items-center justify-center"></span></a>
         <div class="hidden sm:flex flex-col text-right leading-tight"><span class="text-xs font-medium">${u.nombre}</span><span class="text-[11px] text-cg-50">${App.ROLES[u.rol] || u.rol}</span></div>
         <button id="btn-salir" class="w-8 h-8 rounded-full bg-ib-60 hover:bg-ib-hover flex items-center justify-center text-xs font-semibold" title="Cerrar sesión">${App.initials(u.nombre)}</button>
@@ -242,6 +296,7 @@
       <nav class="py-3 flex flex-col">${NAV.map(n => `<a href="${n[3]}" class="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${n[0] === active ? 'bg-ib-60 text-white font-semibold' : 'text-cg-70 hover:bg-cg-10 hover:text-cg-100'}"><span class="ms text-[19px]">${n[2]}</span><span class="flex-1">${n[1]}</span>${n[0] === 'bandeja' ? `<span data-badge class="${n[0] === active ? 'bg-white text-ib-60' : 'bg-er text-white'} text-[11px] font-bold px-1.5"></span>` : ''}</a>`).join('')}</nav>
       <div class="p-4 border-t border-cg-20 text-[11px] text-cg-60 space-y-1"><div class="flex items-center gap-1.5 text-ok-tx font-medium"><span class="ms text-[15px]">dns</span>Servidor interno · Sin nube</div><div class="mono">v0.3 · local</div></div></aside>`;
     document.body.insertAdjacentHTML('afterbegin', header + aside);
+    App.tareas.iniciar();
     const main = document.getElementById('main');
     if (main) main.classList.add('lg:ml-60', 'pt-12', 'min-h-screen');
     document.getElementById('gsearch').addEventListener('submit', e => {

@@ -562,3 +562,26 @@ def test_girar_pagina_de_la_carga_queda_guardado(client, ejemplos):
     assert client.get(f"/api/cargas/{cid}/pagina/1.png?ancho=200").status_code == 200
     assert client.post(f"/api/cargas/{cid}/pagina/1/girar", json={"grados": 45}).status_code == 400
     assert client.post(f"/api/cargas/{cid}/pagina/99/girar", json={"grados": 90}).status_code == 404
+
+
+def test_bonos_desde_anios_anteriores_a_2018(client):
+    hoy = __import__("datetime").date.today().year
+    assert client.get("/api/bonos/anios").json()[0]["anio"] == 2018
+    assert client.put("/api/bonos/primer-anio", json={"anio": 1995}).json()["primer_anio"] == 1995
+    anios = [a["anio"] for a in client.get("/api/bonos/anios").json()]
+    assert anios[0] == 1995 and anios[-1] == hoy
+    assert client.get("/api/acciones/anios").json()[0]["anio"] == 2018  # cada pantalla tiene su propio inicio
+    assert client.put("/api/bonos/primer-anio", json={"anio": 1800}).status_code == 400
+    # un documento de un año anterior hace aparecer ese año aunque se elija uno posterior
+    client.put("/api/bonos/anios/1990", json={"origen": "Físico pendiente", "nota": ""})
+    assert client.put("/api/bonos/primer-anio", json={"anio": 2010}).json()["primer_anio"] == 1990
+
+
+def test_tareas_en_segundo_plano(client, ejemplos):
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0511"},
+                    files=[("archivos", ("a.pdf", open(ejemplos / "Perez_Maria_PDF2.pdf", "rb"), "application/pdf"))])
+    cid = r.json()["id"]
+    t = client.get("/api/tareas").json()
+    tarea = next(x for x in t["tareas"] if x["clave"] == f"carga-{cid}")
+    assert tarea["url"] == f"revision.html?carga={cid}" and tarea["estado"] in ("procesando", "por_revisar")
+    assert {"activas", "tareas"} <= set(t)

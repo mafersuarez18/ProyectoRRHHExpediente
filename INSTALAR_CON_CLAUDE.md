@@ -36,7 +36,7 @@ El sistema **no funciona completo** sin todas estas. El instalador y `actualizar
 | Python | 3.11 o superior | Ejecuta el sistema | `winget install -e --id Python.Python.3.11` (marcar "Add to PATH") |
 | PostgreSQL | 16 o superior (se usa 18) | Base de datos local | `winget install -e --id PostgreSQL.PostgreSQL.18` |
 | Git | cualquiera reciente | Traer el código | `winget install -e --id Git.Git` |
-| **Tesseract OCR** | **5.4** (probado 5.4.0.20240606), en `C:\Program Files\Tesseract-OCR` | Leer texto impreso de PDF escaneados y detectar páginas giradas | [backend/instalar_ocr.ps1](backend/instalar_ocr.ps1) → `winget install -e --id UB-Mannheim.TesseractOCR --version 5.4.0.20240606`. Windows pide permiso |
+| **Tesseract OCR** | **5.4** (probado 5.4.0.20240606), en `C:\Program Files\Tesseract-OCR` | Leer texto impreso de PDF escaneados y detectar páginas giradas | [backend/tools/instalar_ocr.ps1](backend/tools/instalar_ocr.ps1) → `winget install -e --id UB-Mannheim.TesseractOCR --version 5.4.0.20240606`. Windows pide permiso |
 | Idioma español (`spa.traineddata`) | 4.1.0 | OCR en español | Viene en el repositorio (`backend/tessdata`). `osd` y `eng` se copian solos desde Tesseract al iniciar |
 | Librerías de Python | fijas en [backend/requirements.txt](backend/requirements.txt) (incluye `numpy`, `pytesseract`, `pypdfium2`) | Lectura de PDF, tablas, servidor | `pip install -r requirements.txt` |
 | **PyTorch (solo CPU)** | 2.15.0 | Motor de la lectura de escritura a mano | [backend/tools/instalar_manuscrito.py](backend/tools/instalar_manuscrito.py), desde `https://download.pytorch.org/whl/cpu`. No necesita tarjeta gráfica |
@@ -178,7 +178,7 @@ Para llevar datos reales habría que hacer un respaldo con `pg_dump` y copiar `b
 | "PostgreSQL rechazo la operacion" | Clave de `postgres` incorrecta. Pedirla de nuevo |
 | "PostgreSQL no responde" | Servicio apagado: `services.msc` → `postgresql-x64-NN` → Iniciar |
 | El acceso directo dice "No se pudo encender el servidor" | Ver `backend\logs\servidor.log`. Si el puerto 8000 está ocupado, ejecutar `backend\detener.bat` |
-| Páginas "Sin clasificar 0%" y aviso de OCR | Falta Tesseract 5.4: `backend\instalar_ocr.ps1`, reiniciar el sistema y **Volver a leer** |
+| Páginas "Sin clasificar 0%" y aviso de OCR | Falta Tesseract 5.4: `powershell -ExecutionPolicy Bypass -File backend\tools\instalar_ocr.ps1`, reiniciar el sistema y **Volver a leer** |
 | Un lote escrito a mano (acciones/bonos) queda todo "Sin asignar" | Falta la lectura de escritura a mano: `backend\.venv\Scripts\python backend\tools\instalar_manuscrito.py`, reiniciar y **Volver a leer** en el detalle del año |
 | `verificar_requisitos.py` dice FALTA | Ejecutar el comando que muestra debajo, o `backend\actualizar.bat` |
 | Falla la descarga de PyTorch o del modelo | La red bloquea `download.pytorch.org` o `huggingface.co`: pedir acceso o instalar desde otra red y reintentar (es seguro repetir) |

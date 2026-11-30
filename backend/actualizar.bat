@@ -25,7 +25,7 @@ set PYTHONIOENCODING=utf-8
     pause
     exit /b 1
   )
-  powershell -NoProfile -ExecutionPolicy Bypass -File instalar_ocr.ps1 || (
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\instalar_ocr.ps1 || (
     pause
     exit /b 1
   )

@@ -36,7 +36,7 @@ Write-Host "Dependencias instaladas."
 
 # 2b. OCR y escritura a mano (obligatorios: sin ellos los PDF escaneados y manuscritos no se asignan solos)
 Paso "Tesseract OCR 5.4 (lectura de PDF escaneados)"
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $backend "instalar_ocr.ps1")
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $backend "tools\instalar_ocr.ps1")
 if ($LASTEXITCODE -ne 0) { Falla "Tesseract 5.4 no quedo instalado. Revise el mensaje de arriba y vuelva a ejecutar este instalador." }
 
 Paso "Lectura de escritura a mano (descarga ~1,5 GB la primera vez)"
@@ -108,7 +108,7 @@ if (-not $SinPruebas) {
 # 6. Acceso directo y apertura -----------------------------------------------
 if (-not $SinAcceso) {
     Paso "Acceso directo en el escritorio"
-    & (Join-Path $backend "crear_acceso_directo.ps1")
+    & (Join-Path $backend "tools\crear_acceso_directo.ps1")
 }
 Paso "Listo"
 Write-Host "Abra 'Expedientes RRHH' en el escritorio (o http://127.0.0.1:8000)."

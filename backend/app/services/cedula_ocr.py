@@ -20,6 +20,38 @@ LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZÑÁÉÍÓÚÜ"
 RE_NUM = re.compile(r"^\D{0,2}\d{1,2}[.,]\d{3}[.,]\d{3}\D{0,2}$")
 
 
+def recortar_carnet(im: Image.Image, ancho: int = 3000) -> Image.Image:
+    """Si la cédula ocupa solo una parte de la hoja (mucho blanco alrededor), la recorta y la agranda.
+
+    El OCR de la página completa no encuentra texto en una tarjeta pequeña con fondo de seguridad; recortada sí.
+    """
+    import numpy as np
+    g = ImageOps.grayscale(im)
+    tinta = np.asarray(g) < 235
+
+    def tramo(v, hueco, u=0.25):
+        """El tramo más largo con tinta, sin cortarlo por renglones claros de menos de `hueco` píxeles."""
+        mejor, ini, fin = (0, 0, 0), None, None
+        for i, x in enumerate(list(v) + [0] * (hueco + 1)):
+            if x > u:
+                ini = i if ini is None else ini
+                fin = i
+            elif ini is not None and i - fin > hueco:
+                mejor, ini = max(mejor, (fin + 1 - ini, ini, fin + 1)), None
+        return mejor
+
+    alto, y0, y1 = tramo(tinta.mean(1), g.height // 25)
+    if not alto:
+        return g
+    ancho_t, x0, x1 = tramo(tinta[y0:y1].mean(0), g.width // 25)
+    if ancho_t < g.width * 0.2 or alto < g.height * 0.08 or ancho_t * alto > g.width * g.height * 0.7:
+        return g  # no hay una tarjeta clara o ya ocupa casi toda la hoja
+    m = max(20, alto // 25)
+    c = g.crop((max(0, x0 - m), max(0, y0 - m), min(g.width, x1 + m), min(g.height, y1 + m)))
+    f = max(1.0, ancho / max(c.width, c.height))
+    return c.resize((int(c.width * f), int(c.height * f)), Image.LANCZOS) if f > 1 else c
+
+
 def _parecido(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
@@ -86,9 +118,12 @@ def _votar_fecha(lecturas: list[tuple[str, float]]) -> tuple[str, bool]:
     """(fecha, segura). Se vota dígito por dígito: el OCR suele confundir solo uno (2 por 9, 1 por 4)."""
     ds = []
     for t, _ in lecturas:
-        m = re.search(r"(?<!\d)(\d{2})[/ .]{1,2}(\d{2})[/ .]{1,2}((?:19|20)\d{2})", t)
+        m = re.search(r"(?<!\d)(\d{2})[-/ .]{1,2}(\d{2})[-/ .]{1,2}((?:19|20)\d{2}|\d{2})(?!\d)", t)
         if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
-            ds.append("".join(m.groups()))
+            a = m.group(3)
+            if len(a) == 2:  # cédulas viejas: 23-10-64
+                a = ("20" if int(a) <= date.today().year % 100 - 16 else "19") + a
+            ds.append(m.group(1) + m.group(2) + a)
     if not ds:
         return "", False
     conteo = [Counter(d[k] for d in ds).most_common(1)[0] for k in range(8)]
@@ -104,7 +139,14 @@ def _votar_fecha(lecturas: list[tuple[str, float]]) -> tuple[str, bool]:
 
 def leer(im: Image.Image) -> dict:
     """im: página a 400 ppp. → {"nombres", "apellidos", "nacimiento", "nacimiento_segura"} (vacío lo que no se pudo leer)."""
-    im = ImageOps.grayscale(im)
+    recorte = recortar_carnet(im)
+    r = _leer_carnet(recorte)
+    if not (r["nombres"] or r["apellidos"]) and recorte.size != im.size:
+        r = _leer_carnet(ImageOps.grayscale(im))  # el recorte no sirvió: con la hoja entera
+    return r
+
+
+def _leer_carnet(im: Image.Image) -> dict:
     a = _anclas(im)
     vacio = {"nombres": "", "apellidos": "", "nacimiento": "", "nacimiento_segura": False}
     if "numero" not in a or not ("VENEZOLANO" in a or "APELLIDOS" in a):
@@ -132,14 +174,27 @@ def leer(im: Image.Image) -> dict:
 
 def mejor_giro(im: Image.Image) -> dict | None:
     """Busca un carnet en las cuatro posiciones de la página (im a 400 ppp). La palabra VENEZOLANO es su señal más firme."""
+    recorte = recortar_carnet(im)
+    r = _mejor_giro(recorte)
+    if (not r or not r["numero"]) and recorte.size != im.size:
+        r2 = _mejor_giro(ImageOps.grayscale(im))  # el recorte no sirvió: con la hoja entera
+        if r2 and (not r or r2["numero"]):
+            r = r2
+    return r
+
+
+def _mejor_giro(im: Image.Image) -> dict | None:
     import pytesseract
-    im = ImageOps.grayscale(im)
     chica = im.resize((im.width * 3 // 4, im.height * 3 // 4), Image.LANCZOS)
 
     def senal(caso):
         g, v = caso
         texto = pytesseract.image_to_string(v.rotate(-g, expand=True, fillcolor=255) if g else v, lang=OCR_LANG, config="--psm 11")
-        return max([_parecido(p, "VENEZOLANO") for p in re.findall(r"[A-Z]{7,}", texto.upper())] + [0]), g, texto
+        palabras = re.findall(r"[A-Z]{7,}", texto.upper())
+        nota = max([_parecido(p, "VENEZOLANO") for p in palabras] + [0])
+        if nota < 0.77 and re.search(r"CEDULA|IDENTIDAD", texto.upper()) and re.search(r"\d{1,2}[.,]\d{3}[.,]\d{3}", texto):
+            nota = 0.77  # sin "VENEZOLANO" legible, pero dice CÉDULA DE IDENTIDAD y trae un número
+        return nota, g, texto
 
     with ThreadPoolExecutor(4) as hilos:
         for v in (chica.filter(ImageFilter.GaussianBlur(1.1)), chica):

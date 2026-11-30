@@ -23,7 +23,10 @@ App.ready(async D => {
   const origen = o => ({ 'Digital': ['bg-ib-10 text-ib-70', 'cloud_done'], 'Físico digitalizado': ['bg-ok-bg text-ok-tx', 'scanner'], 'Físico pendiente': ['bg-er-bg text-er-tx', 'inventory_2'], 'En curso': ['bg-cg-20 text-cg-70', 'pending'] }[o] || ['bg-cg-20 text-cg-70', 'folder']);
   const opcionesEmp = sug => window.DATA.empleados.map(e => `<option value="${esc(e.id)}" ${e.id === sug ? 'selected' : ''}>${esc(e.nombre)} · ${esc(e.ci)}</option>`).join('');
   const P = {
-    anios: () => `<div class="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-3">${anios.slice().reverse().map(b => { const p = b.registros ? Math.round(b.asignados / b.registros * 100) : 0, o = origen(b.origen); return `
+    anios: () => `${editar ? `<div class="flex items-center gap-2 flex-wrap mb-4 text-sm"><span class="ms text-[18px] text-cg-60">date_range</span><label for="desde" class="text-cg-70">Mostrar los años desde</label>
+        <input id="desde" type="number" min="1950" max="${new Date().getFullYear()}" value="${anios.length ? anios[0].anio : 2018}" class="w-24 h-9 px-2 bg-cg-10 border-b border-cg-50 mono"/>
+        <button id="desde-ok" class="h-9 px-3 bg-cg-10 hover:bg-cg-20 text-xs font-semibold">Aplicar</button>
+        <span class="text-xs text-cg-60">Si se carga un documento de un año anterior, ese año aparece solo.</span></div>` : ''}<div class="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-3">${anios.slice().reverse().map(b => { const p = b.registros ? Math.round(b.asignados / b.registros * 100) : 0, o = origen(b.origen); return `
       <button data-y="${b.anio}" class="lift anim text-left bg-cg-10 hover:bg-white hover:ring-1 hover:ring-cg-20 p-5 flex flex-col gap-3">
         <div class="flex items-start justify-between"><span class="text-3xl font-light">${b.anio}</span><span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold ${o[0]}"><span class="ms text-[13px]">${o[1]}</span>${esc(b.origen)}</span></div>
         ${b.registros ? `<div class="grid grid-cols-2 text-xs"><div><div class="text-cg-60">Documentos</div><div class="font-semibold">${b.docs}</div></div><div><div class="text-cg-60">Registros</div><div class="font-semibold">${b.registros}</div></div></div>
@@ -103,7 +106,10 @@ App.ready(async D => {
       try { lotes = await App.api(C.api + '/lotes', { form: fd }); } catch (err) { go.disabled = false; return; }
       const total = lotes.reduce((a, l) => a + l.paginas, 0) || 1;
       ov.querySelector('#bpt').textContent = 'Leyendo páginas y buscando cédulas…';
+      ov.querySelector('#bp').insertAdjacentHTML('beforeend', '<p class="text-xs text-cg-70 mt-2 flex gap-1.5"><span class="ms text-[15px] text-ib-60">info</span>Puede cerrar esta ventana y seguir usando el sistema: la lectura continúa y le avisaremos al terminar (el avance se ve arriba, junto a la campana).</p>');
+      App.tareas.refrescar();
       while (true) {
+        if (!document.body.contains(ov)) return; // cerró la ventana: avisa el indicador de arriba
         lotes = await Promise.all(lotes.map(l => App.api(C.api + '/lotes/' + l.id)));
         const hechas = lotes.reduce((a, l) => a + l.procesadas, 0), pct = Math.round(hechas / total * 100);
         ov.querySelector('#bpb').style.width = pct + '%'; ov.querySelector('#bpp').textContent = pct + '%';
@@ -111,6 +117,7 @@ App.ready(async D => {
         await new Promise(r => setTimeout(r, 700));
       }
       const err = lotes.find(l => l.estado === 'error');
+      lotes.forEach(l => App.tareas.visto(`${C.plural}-${l.id}`));
       ov.querySelector('#bpb').classList.replace('bg-ib-60', err ? 'bg-er' : 'bg-ok');
       const antesSin = sin.length;
       await cargarDatos(); kpis(); show(actual);
@@ -183,6 +190,14 @@ App.ready(async D => {
   $('panel').addEventListener('click', async ev => {
     const y = ev.target.closest('[data-y]'); if (y) return detalle(+y.dataset.y);
     if (ev.target.closest('#reg-todos')) return registrarTodos();
+    if (ev.target.closest('#desde-ok')) {
+      const a = +$('desde').value, max = new Date().getFullYear();
+      if (!(a >= 1950 && a <= max)) { App.toast(`Escriba un año entre 1950 y ${max}`, 'wr'); return; }
+      const r = await App.api(`${C.api}/primer-anio`, { method: 'PUT', body: { anio: a } });
+      await cargarDatos(); kpis(); show(actual);
+      App.toast(`Años desde ${r.primer_anio}`, 'ok', r.primer_anio < a ? `Hay documentos desde ${r.primer_anio}, por eso se muestran también.` : '');
+      return;
+    }
     const rg = ev.target.closest('[data-reg]'); if (rg) return registrar(sin.find(x => x.id === +rg.dataset.reg));
     const pv = ev.target.closest('[data-pv]'); if (pv) { const s = sin.find(x => x.id === +pv.dataset.pv); return App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, s.tiene_archivo ? App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}` : null); }
     const ok = ev.target.closest('[data-ok]'); if (ok) {

@@ -1,6 +1,6 @@
 # Crea en el escritorio el acceso directo "Expedientes RRHH".
-# Uso:  powershell -ExecutionPolicy Bypass -File backend\crear_acceso_directo.ps1
-$backend = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Uso:  powershell -ExecutionPolicy Bypass -File backend\tools\crear_acceso_directo.ps1  (lo ejecuta instalar.ps1)
+$backend = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $icono = Join-Path (Split-Path -Parent $backend) "frontend\assets\icono.ico"
 $escritorio = [Environment]::GetFolderPath('Desktop')   # funciona tambien con el escritorio en OneDrive
 $ws = New-Object -ComObject WScript.Shell
