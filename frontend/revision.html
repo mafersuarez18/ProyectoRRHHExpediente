@@ -6,7 +6,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
-<link rel="stylesheet" href="assets/app.css?v=3"/>
+<link rel="stylesheet" href="assets/app.css?v=4"/>
 </head>
 <body data-page="revision">
 <main id="main"><div class="p-6 pb-28 space-y-4 max-w-[1600px]">
@@ -26,7 +26,7 @@
           <button data-a="zi" class="p-1.5 hover:bg-cg-80" title="Acercar"><span class="ms text-[18px]">zoom_in</span></button>
           <button data-a="zo" class="p-1.5 hover:bg-cg-80" title="Alejar"><span class="ms text-[18px]">zoom_out</span></button>
           <button data-a="fit" class="p-1.5 hover:bg-cg-80" title="Ajustar"><span class="ms text-[18px]">fit_screen</span></button>
-          <button data-a="rot" class="p-1.5 hover:bg-cg-80" title="Rotar"><span class="ms text-[18px]">rotate_right</span></button></div>
+          <button data-a="rot" class="p-1.5 hover:bg-cg-80" title="Girar a la derecha (se guarda así)"><span class="ms text-[18px]">rotate_right</span></button></div>
         <span class="text-xs text-cg-30">Imagen original escaneada</span>
       </div>
       <div class="bg-cg-90 h-[640px] overflow-auto flex items-start justify-center p-6"><div id="sheet" class="transition-transform duration-200 origin-top w-full flex justify-center"></div></div>
@@ -45,6 +45,7 @@
 <script src="assets/shell.js?v=4"></script>
 <script>
 App.ready(async D => {
+  document.body.insertAdjacentHTML('beforeend', `<datalist id="tipos-bono">${D.tiposBono.map(t => `<option value="${App.esc(t)}">`).join('')}</datalist>`);
   const $ = id => document.getElementById(id), esc = App.esc;
 
   const botonReleer = c => {
@@ -128,7 +129,9 @@ App.ready(async D => {
     $('save').disabled = true; return;
   }
   const TOTAL = carga.total_paginas, U = D.umbral;
-  const [docs, accs] = await Promise.all([App.api(`/api/empleados/${enc}/documentos`), App.api(`/api/empleados/${enc}/acciones`)]);
+  const [docs, accs, bons] = await Promise.all([App.api(`/api/empleados/${enc}/documentos`), App.api(`/api/empleados/${enc}/acciones`), App.api(`/api/empleados/${enc}/bonos`)]);
+  const ANUAL = { acciones: 'acciones', bonos: 'bonos' }; // se guardan por año, no en el checklist
+  const tipoBono = g => (g.fields.find(f => /^tipo/i.test(f[0])) || [, ''])[1];
   const G = carga.grupos.map(g => ({ ...g, fields: g.fields.map(f => [...f]), ok: !!g.tipo && g.conf >= U, discarded: false }));
   let sel = { g: G[0].id, p: G[0].pages[0] }, zoom = 1, rot = 0, first = true;
   const pageOf = p => G.find(g => g.pages.includes(p));
@@ -143,6 +146,7 @@ App.ready(async D => {
   const oculto = (g, c) => g.tipo === 'contrato' && c === 'Fecha de fin' && !determinado(g); // los indeterminados no vencen
   /** Lo que ya hay en el expediente para ese mismo documento */
   const previos = g => g.discarded || !g.tipo ? [] : g.tipo === 'acciones' ? accs.filter(a => a.fecha && a.fecha === App.fromDMY(dato(g, 'Fecha')))
+    : g.tipo === 'bonos' ? bons.filter(b => b.fecha && b.fecha === App.fromDMY(dato(g, 'Fecha')) && (!tipoBono(g) || App.norm(b.tipo) === App.norm(tipoBono(g))))
     : esHijo(g.tipo) && !g.familiar_id ? [] : docs.filter(d => d.estado === 'ok' && d.tipo === g.tipo && d.carga_id !== carga.id && (esHijo(g.tipo) ? d.familiar_id === g.familiar_id : true));
   const renovable = (g, p) => g.tipo === 'contrato' && [g, ...p].some(determinado);
   // Renovación sugerida: el anterior era a tiempo determinado y el nuevo empieza en otra fecha
@@ -157,7 +161,7 @@ App.ready(async D => {
     const p = previos(g); if (!p.length) return '';
     const b = (v, ic, t) => `<button data-rep="${g.id}|${v}" class="px-3 py-1.5 flex items-center gap-1 border ${g.rep === v ? 'bg-ib-60 text-white border-ib-60' : 'bg-white border-cg-30 hover:bg-ib-10'}"><span class="ms text-[15px]">${ic}</span>${t}</button>`;
     return `<div class="bg-wr-bg text-xs p-3 space-y-2"><div class="text-wr-tx font-semibold flex items-center gap-1.5"><span class="ms text-[16px]">content_copy</span>Este documento ya existe en el expediente</div>
-      <ul class="space-y-1">${p.map(d => `<li>${esc(d.tipo_nombre || d.tipo)}${d.familiar ? ' · ' + esc(d.familiar) : ''}${dato(d, 'Fecha de inicio') ? ` · <span class="mono">${esc(dato(d, 'Fecha de inicio'))}${dato(d, 'Fecha de fin') ? ' – ' + esc(dato(d, 'Fecha de fin')) : ''}</span>` : ''}${d.creado ? ` · guardado el ${new Date(d.creado).toLocaleDateString('es-VE')}` : ''}${d.tiene_archivo && g.tipo !== 'acciones' ? ` <button data-vp="${d.id}" class="text-ib-60 hover:underline">Ver</button>` : ''}</li>`).join('')}</ul>
+      <ul class="space-y-1">${p.map(d => `<li>${esc(d.tipo_nombre || d.tipo)}${d.familiar ? ' · ' + esc(d.familiar) : ''}${dato(d, 'Fecha de inicio') ? ` · <span class="mono">${esc(dato(d, 'Fecha de inicio'))}${dato(d, 'Fecha de fin') ? ' – ' + esc(dato(d, 'Fecha de fin')) : ''}</span>` : ''}${d.creado ? ` · guardado el ${new Date(d.creado).toLocaleDateString('es-VE')}` : ''}${d.tiene_archivo && !ANUAL[g.tipo] ? ` <button data-vp="${d.id}" class="text-ib-60 hover:underline">Ver</button>` : ''}</li>`).join('')}</ul>
       <div class="flex flex-wrap gap-2">${renovable(g, p) ? b('historial', 'history', 'Es una renovación (el anterior va al historial)') : ''}${b('reemplazar', 'published_with_changes', 'Reemplazar el anterior')}${b('conservar', 'block', 'Dejar el viejo')}</div>
       ${g.rep === 'conservar' ? '<div class="text-cg-70">El nuevo no se guardará.</div>' : ''}</div>`;
   };
@@ -176,9 +180,10 @@ App.ready(async D => {
 
   // Separar o mover la página que se está viendo
   const pageTools = g => {
-    if (g.discarded || sel.g !== g.id || (g.pages.length < 2 && G.length < 2)) return '';
+    if (g.discarded || sel.g !== g.id) return '';
     const i = g.pages.indexOf(sel.p), n = g.pages.length, b = 'h-7 px-2 bg-white border border-cg-20 hover:bg-ib-10 text-ib-60 flex items-center gap-1';
     return `<div class="flex items-center gap-2 flex-wrap text-xs bg-cg-10 px-3 py-2"><span class="text-cg-70">Página <strong>${sel.p}</strong>:</span>
+      <button data-ver="${sel.p}" class="${b}"><span class="ms text-[15px]">visibility</span>Vista previa</button>
       ${n > 1 ? `<button data-sep="una" class="${b}"><span class="ms text-[15px]">content_cut</span>Separar esta página</button>` : ''}
       ${n > 1 && i > 0 && i < n - 1 ? `<button data-sep="resto" class="${b}"><span class="ms text-[15px]">content_cut</span>Separar de la ${sel.p} a la ${g.pages[n - 1]}</button>` : ''}
       ${G.length > 1 ? `<select data-mover class="h-7 px-2 bg-white border border-cg-20 text-cg-70 max-w-full"><option value="">Mover a otro documento…</option>${G.filter(x => x !== g && !x.discarded).map(x => `<option value="${x.id}">${range(x)} · ${esc(x.label)}</option>`).join('')}</select>` : ''}</div>`;
@@ -205,13 +210,13 @@ App.ready(async D => {
         ${g.discarded ? '' : g.ok ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold"><span class="ms text-[13px]">check_circle</span>Confirmado</span>' : App.confChip(g.conf)}
       </div>
       <div class="p-4 space-y-3">
-        <div class="flex gap-2 flex-wrap">${g.pages.map(p => `<button data-p="${p}" class="relative w-11 h-14 bg-white border border-cg-20 overflow-hidden ${sel.p === p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><img src="${img(p, 220)}" class="w-full h-full object-cover object-top" alt="" loading="lazy"/><span class="absolute bottom-0 inset-x-0 bg-cg-100/70 text-white mono text-[9px] text-center">${p}</span></button>`).join('')}</div>
+        <div class="flex gap-2 flex-wrap">${g.pages.map(p => `<button data-p="${p}" title="Seleccionar página ${p}" class="relative w-11 h-14 bg-white border border-cg-20 overflow-hidden ${sel.p === p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><img src="${img(p, 220)}" class="w-full h-full object-cover object-top" alt="" loading="lazy"/><span class="absolute bottom-0 inset-x-0 bg-cg-100/70 text-white mono text-[9px] text-center">${p}</span></button>`).join('')}</div>
         ${pageTools(g)}
         ${!g.tipo && !g.discarded ? `<div><label class="block text-xs text-cg-70 mb-1">El sistema no reconoció esta página. Asigna el tipo de documento:</label><select data-type="${g.id}" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${opts('')}</select>
           ${faltantes.length ? `<div class="mt-2 text-xs text-cg-70 flex gap-1.5"><span class="ms text-[15px] text-ib-60">lightbulb</span><span>Al expediente le falta: <strong>${faltantes.map(t => esc(t.nombre)).join(', ')}</strong>. ¿Es alguno de esos?</span></div>` : ''}</div>` : ''}
         ${deFicha(g) && !g.discarded ? `<div class="text-xs bg-cg-10 p-3 flex items-center gap-1.5"><span class="ms text-[15px] text-ib-60">badge</span><span>De la ficha: <strong>${esc(e.nombre)}</strong> · <span class="mono">${esc(e.ci)}</span></span></div>` : ''}
         ${repetidoBox(g)}
-        ${g.fields.length && !g.discarded && !deFicha(g) ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => oculto(g, f[0]) ? '' : `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.length % 2 && i === 0) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label>${f[0] === 'Tipo de contrato' ? `<select data-f="${g.id}|${i}" data-tc class="w-full h-8 px-2 bg-white text-sm border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}">${['', ...new Set(['Tiempo indeterminado', 'Tiempo determinado', f[1]].filter(Boolean))].map(o => `<option value="${esc(o)}" ${o === f[1] ? 'selected' : ''}>${o ? esc(o) : 'Elegir…'}</option>`).join('')}</select>` : `<input data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? 'dd/mm/aaaa' : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/>`}</div>`).join('')}
+        ${g.fields.length && !g.discarded && !deFicha(g) ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => oculto(g, f[0]) ? '' : `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.length % 2 && i === 0) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label>${f[0] === 'Tipo de contrato' ? `<select data-f="${g.id}|${i}" data-tc class="w-full h-8 px-2 bg-white text-sm border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}">${['', ...new Set(['Tiempo indeterminado', 'Tiempo determinado', f[1]].filter(Boolean))].map(o => `<option value="${esc(o)}" ${o === f[1] ? 'selected' : ''}>${o ? esc(o) : 'Elegir…'}</option>`).join('')}</select>` : `<input ${g.tipo === 'bonos' && /^tipo/i.test(f[0]) ? 'list="tipos-bono"' : ''} data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? 'dd/mm/aaaa' : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/>`}</div>`).join('')}
           ${esHijo(g.tipo) ? kidSelect(g) + `<div class="sm:col-span-2 text-xs bg-ib-10 p-2" data-kid="${g.id}">${kidInfo(g)}</div>` : ''}</div>` : ''}
         ${g.tipo === 'vida' && !g.discarded && !g.ok ? `<button data-addb="${g.id}" class="text-xs text-ib-60 hover:underline flex items-center gap-1"><span class="ms text-[15px]">add</span>Agregar beneficiario</button>` : ''}
         ${g.palabras && g.palabras.length && !g.discarded ? `<div class="text-[11px] text-cg-60">Palabras clave encontradas: ${g.palabras.map(p => `<span class="mono bg-cg-10 px-1">${esc(p)}</span>`).join(' ')}</div>` : ''}
@@ -240,11 +245,57 @@ App.ready(async D => {
     $('sheet').style.transform = `scale(${zoom})`;
     $('strip').innerHTML = Array.from({ length: TOTAL }, (_, i) => { const p = i + 1, gg = pageOf(p), c = gg.discarded ? '#8d8d8d' : gg.ok ? '#24a148' : gg.tipo ? '#f1c21b' : '#da1e28'; return `<button data-p="${p}" class="shrink-0 w-10 h-14 bg-white flex flex-col justify-between p-1 ${p === sel.p ? 'ring-2 ring-ib-60' : 'hover:ring-2 hover:ring-cg-30'}"><span class="mono text-[9px] ${p === sel.p ? 'text-ib-60 font-bold' : 'text-cg-60'}">P${p}</span><span class="h-1" style="background:${c}"></span></button>`; }).join('');
   };
+  // Vista previa grande de una página (se mueve con ← → y se cierra con Esc)
+  const previa = n => {
+    if (n < 1 || n > TOTAL) return;
+    sel.p = n; sel.g = pageOf(n).id;
+    let m = $('pv');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'pv';
+      m.className = 'fixed inset-0 z-[60] bg-cg-100/90 flex flex-col';
+      document.body.appendChild(m); document.body.style.overflow = 'hidden';
+    }
+    const g = pageOf(n), i = g.pages.indexOf(n), bt = 'h-9 px-3 bg-white/10 hover:bg-white/20 text-white text-sm inline-flex items-center gap-1 disabled:opacity-30';
+    m.innerHTML = `<div class="flex items-center gap-3 px-4 py-2 text-white flex-wrap" style="padding-top:calc(.5rem + env(safe-area-inset-top,0px))">
+        <div class="flex-1 min-w-0"><div class="font-semibold truncate">${g.discarded ? 'Página descartada' : esc(g.label || 'Sin clasificar')}</div><div class="text-xs text-white/70">Página ${n} de ${TOTAL} · ${g.pages.length > 1 ? `hoja ${i + 1} de ${g.pages.length} de este documento` : 'documento de una página'}</div></div>
+        <button data-pv-n="-1" class="${bt}" ${n <= 1 ? 'disabled' : ''}><span class="ms text-[18px]">chevron_left</span>Anterior</button>
+        <button data-pv-n="1" class="${bt}" ${n >= TOTAL ? 'disabled' : ''}>Siguiente<span class="ms text-[18px]">chevron_right</span></button>
+        <button data-pv-g="-90" class="${bt}" title="Girar a la izquierda (se guarda así)"><span class="ms text-[18px]">rotate_left</span>Girar</button>
+        <button data-pv-g="90" class="${bt}" title="Girar a la derecha (se guarda así)"><span class="ms text-[18px]">rotate_right</span>Girar</button>
+        <button data-pv-z class="${bt}" title="Acercar / alejar"><span class="ms text-[18px]">zoom_in</span></button>
+        <button data-pv-x class="${bt}" title="Cerrar (Esc)"><span class="ms text-[18px]">close</span></button></div>
+      <div class="flex-1 overflow-auto px-4 pb-4 flex justify-center items-start"><img id="pv-img" src="${img(n, 1400)}" alt="Página ${n}" class="bg-white shadow-2xl max-w-full max-h-full object-contain cursor-zoom-in"/></div>`;
+    render();
+  };
+  // Girar una página: queda guardado en la carga y el documento se guarda derecho en el expediente
+  let girando = false;
+  const girar = async (n, grados) => {
+    if (girando) return; girando = true;
+    try {
+      const r = await App.api(`/api/cargas/${carga.id}/pagina/${n}/girar`, { body: { grados } });
+      carga.paginas[n - 1].giro = r.giro;
+      if ($('pv')) previa(n); else render();
+      App.toast('Página girada', 'ok', 'Se guardará así en el expediente.');
+    } catch (err) {} // App.api ya muestra el error
+    finally { girando = false; }
+  };
+  const cerrarPrevia = () => { const m = $('pv'); if (m) { m.remove(); document.body.style.overflow = ''; } };
+  document.addEventListener('keydown', ev => {
+    if (!$('pv')) return;
+    if (ev.key === 'Escape') cerrarPrevia();
+    else if (ev.key === 'ArrowRight') previa(sel.p + 1);
+    else if (ev.key === 'ArrowLeft') previa(sel.p - 1);
+  });
   const render = () => { revisarRepetidos(); const y = scrollY; $('groups').innerHTML = G.map(card).join(''); App.animate($('groups')); first = false; summary(); viewer(); scrollTo(0, y); };
 
   document.addEventListener('click', ev => {
-    const p = ev.target.closest('[data-p]'); if (p) { sel.p = +p.dataset.p; sel.g = pageOf(sel.p).id; render(); return; }
-    const a = ev.target.closest('[data-a]'); if (a) { const k = a.dataset.a; if (k === 'zi') zoom = Math.min(2, zoom + .15); if (k === 'zo') zoom = Math.max(.5, zoom - .15); if (k === 'fit') { zoom = 1; rot = 0; } if (k === 'rot') rot = (rot + 90) % 360; viewer(); return; }
+    if (ev.target.closest('[data-pv-x]') || ev.target.id === 'pv') { cerrarPrevia(); return; }
+    const pg = ev.target.closest('[data-pv-g]'); if (pg) { girar(sel.p, +pg.dataset.pvG); return; }
+    const pn = ev.target.closest('[data-pv-n]'); if (pn) { previa(sel.p + +pn.dataset.pvN); return; }
+    if (ev.target.closest('[data-pv-z]') || ev.target.id === 'pv-img') { $('pv-img').classList.toggle('pv-zoom'); return; }
+    const p = ev.target.closest('[data-p]'); if (p) { sel.p = +p.dataset.p; sel.g = pageOf(sel.p).id; render(); if (p.dataset.ver) previa(sel.p); return; }
+    const vr = ev.target.closest('[data-ver]'); if (vr) { previa(+vr.dataset.ver); return; }
+    const a = ev.target.closest('[data-a]'); if (a) { const k = a.dataset.a; if (k === 'zi') zoom = Math.min(2, zoom + .15); if (k === 'zo') zoom = Math.max(.5, zoom - .15); if (k === 'fit') { zoom = 1; rot = 0; } if (k === 'rot') { girar(sel.p, 90); return; } viewer(); return; }
     const rp = ev.target.closest('[data-rep]'); if (rp) { const [gid, v] = rp.dataset.rep.split('|'), g = G.find(x => x.id === gid); g.rep = v; g.ok = v === 'conservar'; render(); return; }
     const vp = ev.target.closest('[data-vp]'); if (vp) { const d = docs.find(x => x.id === +vp.dataset.vp); App.openDoc(d, d.tipo_nombre, d.origen || ''); return; }
     const ok = ev.target.closest('[data-ok]'); if (ok) {
@@ -252,7 +303,8 @@ App.ready(async D => {
       if (previos(g).length && !g.rep) { App.toast('Este documento ya existe', 'wr', 'Elija si reemplazarlo o dejar el viejo.'); return; }
       const vacio = g.fields.find(f => !f[1].trim() && !oculto(g, f[0]));
       if (esHijo(g.tipo) && !App.fromDMY((g.fields.find(f => /nacimiento/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha de nacimiento (dd/mm/aaaa)', 'wr'); return; }
-      if (g.tipo === 'acciones' && !App.fromDMY((g.fields.find(f => /fecha/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha (dd/mm/aaaa)', 'wr', 'Con ella se sabe a qué año de acciones pertenece.'); return; }
+      if (ANUAL[g.tipo] && !App.fromDMY((g.fields.find(f => /fecha/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha (dd/mm/aaaa)', 'wr', `Con ella se sabe a qué año de ${ANUAL[g.tipo]} pertenece.`); return; }
+      if (g.tipo === 'bonos' && !tipoBono(g).trim()) { App.toast('Escriba el tipo de bono', 'wr', 'Por ejemplo: Bono vacacional o Bono de fin de año.'); return; }
       g.ok = true; App.toast(esHijo(g.tipo) ? 'Hijo confirmado' : 'Documento confirmado', 'ok', vacio ? `Ojo: «${vacio[0]}» quedó vacío.` : g.label); render(); return;
     }
     const ab = ev.target.closest('[data-addb]'); if (ab) { const g = G.find(x => x.id === ab.dataset.addb), n = g.fields.filter(f => /^Beneficiario \d/.test(f[0])).length; const k = g.fields.findIndex(f => f[0] === 'Beneficiarios'); if (k >= 0 && !g.fields[k][1].trim()) g.fields.splice(k, 1); const at = g.fields.reduce((a, f, i) => /^Beneficiario/.test(f[0]) ? i + 1 : a, 0); g.fields.splice(at, 0, [`Beneficiario ${n + 1}`, '']); render(); return; }
@@ -283,7 +335,7 @@ App.ready(async D => {
       sel = { g: d.id, p: sel.p }; App.toast(`Página ${sel.p} movida a ${d.label}`, 'ok'); render(); return;
     }
     const tc = ev.target.closest('[data-tc]'); if (tc) { const [gid, i] = tc.dataset.f.split('|'), g = G.find(x => x.id === gid); g.fields[+i][1] = tc.value; render(); return; }
-    const fc = ev.target.closest('[data-f]'); if (fc && /fecha/i.test(fc.closest('div').textContent)) { const gg = G.find(x => x.id === fc.dataset.f.split('|')[0]); if (['acciones', 'contrato'].includes(gg.tipo)) { setTimeout(render, 150); return; } }
+    const fc = ev.target.closest('[data-f]'); if (fc && /fecha/i.test(fc.closest('div').textContent)) { const gg = G.find(x => x.id === fc.dataset.f.split('|')[0]); if (['acciones', 'bonos', 'contrato'].includes(gg.tipo)) { setTimeout(render, 150); return; } }
     const s = ev.target.closest('[data-type]'); if (!s) return;
     const g = G.find(x => x.id === s.dataset.type), v = s.value;
     if (v === '__descartar') { g.discarded = true; g.ok = true; App.toast('Página descartada', 'info'); }
@@ -320,7 +372,7 @@ App.ready(async D => {
     $('save').disabled = true; $('save-t').textContent = 'Guardando…';
     try {
       const r = await App.api(`/api/cargas/${carga.id}/confirmar`, { body: { grupos: G.map(g => ({ tipo: g.tipo, pages: g.pages, fields: g.fields.filter(f => f[1].trim() || !/^Beneficiario \d/.test(f[0])), conf: g.conf, nota: g.nota || '', familiar_id: g.familiar_id || null, repetido: g.rep || '', confirmado: g.ok && !g.discarded, descartar: g.discarded })) } });
-      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.acciones ? ` · ${r.acciones} a acciones` : ''}${r.complementos ? ` · ${r.complementos} a complemento` : ''}${r.conservados ? ` · ${r.conservados} sin cambios` : ''}${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
+      App.toast('Expediente actualizado', 'ok', `${r.creados} guardados${r.acciones ? ` · ${r.acciones} a acciones` : ''}${r.bonos ? ` · ${r.bonos} a bonos` : ''}${r.complementos ? ` · ${r.complementos} a complemento` : ''}${r.conservados ? ` · ${r.conservados} sin cambios` : ''}${r.pendientes ? ` · ${r.pendientes} a la bandeja` : ''}`);
       setTimeout(() => location.href = `expediente.html?id=${enc}&saved=1`, 600);
     } catch (err) { $('save').disabled = false; summary(); }
   };

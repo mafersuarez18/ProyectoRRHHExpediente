@@ -9,10 +9,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from ..config import STORAGE_DIR
-from ..models import Accion, Carga, Documento, Empleado, TipoDocumento
-from .acciones import fecha_documento
+from ..models import Accion, Bono, Carga, Documento, Empleado, TipoDocumento
+from .acciones import fecha_documento, tipo_anual
 from .clasificador import normalizar
-from .completitud import ACCIONES
+from .completitud import ACCIONES, ANUALES, BONOS
 
 REEMPLAZAR, CONSERVAR, HISTORIAL = "reemplazar", "conservar", "historial"
 DECISIONES = ("", REEMPLAZAR, CONSERVAR, HISTORIAL)
@@ -42,6 +42,15 @@ def acciones_iguales(db, emp_id: str, datos: dict) -> list[Accion]:
     return db.query(Accion).filter_by(empleado_id=emp_id, fecha=fecha_documento(datos)).all()
 
 
+def anuales_iguales(db, clave: str, emp_id: str, datos: dict, texto: str = "") -> list:
+    """Registros anuales ya guardados que cubren lo mismo: acciones con la misma fecha; bonos con la misma fecha y tipo."""
+    if clave == ACCIONES:
+        return acciones_iguales(db, emp_id, datos)
+    q = db.query(Bono).filter_by(empleado_id=emp_id, fecha=fecha_documento(datos, BONOS))
+    tipo = tipo_anual(datos, BONOS, texto)
+    return [b for b in q if not tipo or normalizar(b.tipo) == normalizar(tipo)]
+
+
 def admite_historial(tipo: str | None, viejos: list[Documento], datos: dict) -> bool:
     return tipo == "contrato" and any(es_determinado(x) for x in (datos, *(v.datos for v in viejos)))
 
@@ -55,8 +64,8 @@ def sin_decidir(db, carga: Carga, grupos: list[dict]) -> list[str]:
         if not tipo or not g.get("confirmado") or g.get("descartar"):
             continue
         datos, decision = dict(g.get("fields") or []), g.get("repetido") or ""
-        if tipo.key == ACCIONES:
-            hay = acciones_iguales(db, carga.empleado_id, datos)
+        if tipo.key in ANUALES:
+            hay = anuales_iguales(db, tipo.key, carga.empleado_id, datos)
         else:
             if tipo.regla == "por_hijo" and not g.get("familiar_id"):
                 continue  # hijo nuevo

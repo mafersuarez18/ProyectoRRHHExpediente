@@ -267,10 +267,8 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
         elif g["tipo"] == "ivss":
             if emp and not cedulas(texto):
                 poner("Cédula", emp.cedula, "ficha del empleado")
+            # La fecha del IVSS suele diferir de la del contrato (inscripción posterior): no se avisa
             poner("Fecha de ingreso", ingreso, "seguro de vida, contrato o ficha")
-            inicio = info["contrato"]["Fecha de inicio"]
-            if inicio and ingreso and inicio != ingreso:
-                dudas.append(f"el contrato dice {inicio}")
         elif g["tipo"] == "vida":
             personas = personas_seguro([paginas[n - 1] for n in g["pages"]])  # solo las de este documento
             if "Beneficiarios" in campos and personas:

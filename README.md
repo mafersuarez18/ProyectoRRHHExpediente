@@ -2,7 +2,7 @@
 
 Sistema local para digitalizar los expedientes del personal. Hace lo siguiente:
 
-- Sube 1–2 PDF por empleado; el sistema separa y clasifica cada documento y alguien lo confirma.
+- Sube uno o varios PDF por empleado (hasta 20 a la vez); el sistema separa y clasifica cada documento y alguien lo confirma.
 - Calcula los documentos faltantes.
 - Asocia los bonos y el beneficio de acciones por año, desde 2018.
 - Registra empleados nuevos a partir de sus PDF.
@@ -105,6 +105,7 @@ No hay que cambiar código. Toda la aplicación usa SQLAlchemy, así que funcion
 - Si el escáner genera **"PDF buscable"** (con OCR), no hace falta nada más.
 - Si no, instale **Tesseract** (`winget install -e --id UB-Mannheim.TesseractOCR`). El idioma español ya viene en `backend/tessdata`; `instalar.ps1` y `actualizar.bat` instalan Tesseract si falta. Si ya había una carga sin leer, use **Volver a leer** en su revisión. Si no queda en el PATH, indique la ruta en `TESSERACT_CMD` dentro de `.env`.
 - *Configuración → Almacenamiento* muestra si el OCR está activo.
+- **Obligatorio:** Tesseract **5.4** y la lectura de escritura a mano (PyTorch CPU + modelo TrOCR, `tools/instalar_manuscrito.py`, versiones en `requirements-manuscrito.txt`). Lista completa y versiones en [INSTALAR_CON_CLAUDE.md](INSTALAR_CON_CLAUDE.md). Comprobar con `.venv\Scripts\python tools\verificar_requisitos.py`; después de cada `git pull` lo revisa solo `backend/hooks/post-merge`.
 
 ## Ajustar la clasificación con los escaneos reales
 

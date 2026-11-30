@@ -1,0 +1,19 @@
+#!/bin/sh
+# Se ejecuta solo despues de cada "git pull" (lo activa instalar.ps1 / actualizar.bat con core.hooksPath=backend/hooks).
+# Instala las tecnologias nuevas o que falten (dependencias, Tesseract 5.4, escritura a mano) para que el sistema no quede a medias.
+[ -n "$RRHH_SIN_HOOK" ] && exit 0          # actualizar.bat ya lo hace por su cuenta
+cd "$(git rev-parse --show-toplevel)/backend" || exit 0
+PY=".venv/Scripts/python.exe"
+export PYTHONIOENCODING=utf-8
+[ -x "$PY" ] || { echo "Expedientes RRHH: el sistema no esta instalado en este equipo (ejecute backend/instalar.ps1)."; exit 0; }
+echo ""
+echo "==> Expedientes RRHH: revisando las tecnologias necesarias despues del git pull"
+"$PY" -m pip install --quiet --disable-pip-version-check -r requirements.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File instalar_ocr.ps1
+"$PY" tools/instalar_manuscrito.py
+if ! "$PY" tools/verificar_requisitos.py; then
+  echo ""
+  echo "ATENCION: faltan tecnologias. Resuelvalo antes de usar el sistema (ver arriba) o ejecute backend\\actualizar.bat"
+fi
+echo "Reinicie el sistema (backend\\detener.bat y luego el acceso directo) para usar los cambios."
+exit 0

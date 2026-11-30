@@ -12,7 +12,7 @@ from ..config import DATABASE_URL, STORAGE_DIR, UMBRAL_CONFIANZA, VERSION
 from ..db import get_db
 from ..models import Documento, Empleado, TipoDocumento, Usuario
 from ..security import hash_password, puede_editar, registrar, solo_admin, usuario_actual
-from ..services import pdf
+from ..services import pdf, requisitos
 from ..services.clasificador import confianza, normalizar, puntuar
 from ..services.completitud import tipo_dict
 from .auth import usuario_dict
@@ -199,5 +199,5 @@ def sistema(db: Session = Depends(get_db), _: Usuario = Depends(puede_editar)):
     return {"version": VERSION, "motor": {"sqlite": "SQLite (archivo local)", "postgresql": "PostgreSQL"}.get(motor, motor),
             "base": re.sub(r"//([^:/]+):[^@]+@", r"//\1:****@", DATABASE_URL), "almacenamiento": str(STORAGE_DIR),
             "archivos_mb": round(peso / 1048576, 1), "disco_libre_gb": round(libre / 1073741824, 1),
-            "ocr": pdf.ocr_disponible(), "umbral": UMBRAL_CONFIANZA,
+            "ocr": pdf.ocr_disponible(), "requisitos": requisitos.revisar(), "umbral": UMBRAL_CONFIANZA,
             "empleados": db.query(Empleado).count(), "documentos": db.query(Documento).count()}

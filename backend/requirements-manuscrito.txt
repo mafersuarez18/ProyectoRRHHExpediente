@@ -1,0 +1,7 @@
+# Lectura de escritura a mano (TrOCR local). Lo instala tools\instalar_manuscrito.py:
+# torch se descarga del índice CPU de PyTorch (https://download.pytorch.org/whl/cpu), el resto de PyPI.
+# Versiones probadas con los lotes ESPP reales; no cambiarlas sin volver a probar.
+torch==2.15.0
+transformers==4.57.6
+sentencepiece==0.2.3
+huggingface_hub==0.36.2

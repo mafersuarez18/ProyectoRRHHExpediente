@@ -6,13 +6,12 @@ from ..config import UMBRAL_CONFIANZA
 from ..db import get_db
 from ..models import Actividad, Carga, Documento, Empleado, TipoDocumento, Usuario
 from ..security import usuario_actual
-from ..services.acciones import TIPOS_ACCION
+from ..services.acciones import TIPOS_ACCION, TIPOS_BONO
 from ..services.completitud import empleado_dict, tipo_dict
 from .auth import usuario_dict
 
 router = APIRouter(prefix="/api", tags=["datos"])
 
-TIPOS_BONO = ["Bono vacacional", "Bono de fin de año", "Bono de productividad", "Bono especial"]
 
 
 def contar_bandeja(db: Session) -> int:

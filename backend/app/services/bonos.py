@@ -10,8 +10,8 @@ import re
 from ..config import STORAGE_DIR
 from ..db import SessionLocal
 from ..models import Accion, Bono, Empleado, LoteAccion, LoteBono
-from . import pdf
-from .clasificador import cedulas, normalizar, similitud
+from . import hojas, pdf
+from .clasificador import cedulas, formato_cedula, normalizar, similitud
 
 log = logging.getLogger("rrhh.bonos")
 RE_CI_DUDOSA = re.compile(r"\b[VE]\s*[-.]?\s*[\dOo?]{1,2}\.?[\dOo?]{3}\.?[\dOo?]{2,3}\??", re.I)
@@ -69,6 +69,65 @@ def por_numero(texto: str, empleados: list[Empleado]) -> list[Empleado]:
     return salida
 
 
+def _escaneado(ruta) -> bool:
+    """¿La mayoría de las páginas son imagen (sin texto propio)? Entonces se leen como hojas escaneadas."""
+    import pypdfium2 as pdfium
+    with pdf._PDFIUM:
+        doc = pdfium.PdfDocument(str(ruta))
+        try:
+            sin_texto = sum(1 for i in range(len(doc)) if len((doc[i].get_textpage().get_text_range() or "").strip()) < pdf.MIN_CHARS_TEXTO)
+            return sin_texto > len(doc) / 2
+        finally:
+            doc.close()
+
+
+def buscar_empleado(empleados: list[Empleado], ident: dict) -> tuple[Empleado | None, Empleado | None, int]:
+    """(empleado seguro, sugerido, coincidencia%). Seguro = misma cédula o mismo N° de empleado."""
+    ci = ident.get("cedula", "")
+    if ci:
+        e = next((x for x in empleados if formato_cedula(x.cedula) == ci), None)
+        if e:
+            return e, e, 100
+    if ident.get("codigo"):
+        e = next((x for x in empleados if hojas.mismo_codigo(x.id, ident["codigo"])), None)
+        if e:
+            return e, e, 100
+    mejor = max(((hojas.sim_nombres(ident.get("nombre", ""), x.nombre), x) for x in empleados), key=lambda t: t[0], default=(0, None))
+    if mejor[1] is not None and mejor[0] >= 0.85:
+        return None, mejor[1], round(mejor[0] * 100)
+    return None, None, 0
+
+
+def _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas: set[int]) -> None:
+    """Hojas escaneadas (muchas veces escritas a mano): se agrupan las páginas por persona y se resuelve quién es."""
+    # Lo leído de cada página se guarda: al volver a leer el lote (p. ej. tras ajustar la lógica) no se repite el OCR
+    import json
+    cache = STORAGE_DIR / "cache" / f"hojas_{Registro.__tablename__}_{lote.id}_v{hojas.VERSION}.json"
+    leidas = {int(k): v for k, v in json.loads(cache.read_text(encoding="utf-8")).items()} if cache.exists() else {}
+    paginas = []
+    for i, imagen, texto in (pdf.imagenes_paginas(ruta) if len(leidas) < lote.paginas else ((i, None, "") for i in range(lote.paginas))):
+        if i + 1 not in leidas:
+            info = hojas.analizar(imagen, texto)
+            info.pop("texto", None)
+            leidas[i + 1] = info
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(leidas, ensure_ascii=False), encoding="utf-8")
+        if i + 1 not in ocupadas:
+            paginas.append((i + 1, leidas[i + 1]))
+        avance(i + 1)
+    personas, filas = hojas.agrupar(paginas)
+    for per in personas:
+        ident = hojas.resolver(per, filas)
+        seguro, sugerido, coincide = buscar_empleado(empleados, ident)
+        db.add(Registro(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=per["paginas"][0],
+                        pagina_fin=per["paginas"][-1] if len(per["paginas"]) > 1 else None,
+                        empleado_id=seguro.id if seguro else None,
+                        nombre_leido=(seguro.nombre if seguro else ident["nombre"]) or "Ilegible",
+                        cedula_leida=(seguro.cedula if seguro else ident["cedula"]) or "Ilegible",
+                        codigo_leido=ident["codigo"], sugerido_id=sugerido.id if sugerido else None, coincidencia=coincide,
+                        datos={"propuesta": ident, "clases": per["clases"], "nuevo": not seguro and not sugerido}))
+
+
 def procesar_lote(lote_id: int, clase: str = "bono") -> None:
     Lote, Registro = (LoteAccion, Accion) if clase == "accion" else (LoteBono, Bono)
     db = SessionLocal()
@@ -77,12 +136,24 @@ def procesar_lote(lote_id: int, clase: str = "bono") -> None:
         ruta = STORAGE_DIR / lote.archivo
         empleados = db.query(Empleado).all()
         por_ci = {e.cedula: e for e in empleados}
+        # Páginas ya asignadas (al volver a leer un lote no se tocan)
+        ocupadas = set()
+        for r in db.query(Registro).filter(Registro.lote_id == lote.id):
+            ocupadas.update(range(r.pagina, (r.pagina_fin or r.pagina) + 1))
 
         def avance(n):
             lote.procesadas = n
             db.commit()
 
+        if pdf.ocr_disponible() and _escaneado(ruta):
+            _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas)
+            lote.estado = "listo"
+            db.commit()
+            return
+
         for p in pdf.texto_paginas(ruta, avance):
+            if p["indice"] + 1 in ocupadas:
+                continue
             n = p["indice"] + 1
             encontrados = [por_ci[c] for c in cedulas(p["texto"]) if c in por_ci]
             # Si la página trae una cédula desconocida, es de otra persona: no se usa el N° de empleado

@@ -254,3 +254,44 @@ def test_pagina_girada_se_endereza(tmp_path):
         import io
         v = Image.open(io.BytesIO(pdf.render_png(ruta, 0, 300, p["giro"])))
         assert v.height > v.width and abs(v.width - 300) <= 2
+
+
+def test_hojas_agrupa_por_persona_y_usa_el_listado_impreso():
+    from app.services import hojas
+    paginas = [
+        (1, {"clase": "formulario", "nombre": "Samuel Antonio Carao Mendez", "codigo": "0006827", "correo": "scaraome@ve.ibm.com"}),
+        (2, {"clase": "carta", "nombre": "Samuel Carao", "cedula": "24435927", "cedula_firmas": "24435927"}),
+        (3, {"clase": "carta", "nombre": "Yonalin Yasmin Ostos Rueda", "cedula": "10156639"}),
+        (4, {"clase": "vacia"}),
+        (5, {"clase": "firmas", "cedula_firmas": "10156631"}),
+        (6, {"clase": "listado", "filas": [{"talentid": "006827871", "codigo": "006827", "nombre": "Samuel Antonio Carao Mendez"},
+                                           {"talentid": "V73911871", "codigo": "V73911", "nombre": "Yorqlin Yasmin Ostos Rueda"}]}),
+        (7, {"clase": "formulario", "nombre": "Eduard Vaamonde", "codigo": ""}),
+    ]
+    personas, filas = hojas.agrupar(paginas)
+    assert [p["paginas"] for p in personas] == [[1, 2], [3, 5], [7]]
+    a, b, c = (hojas.resolver(p, filas) for p in personas)
+    assert (a["nombre"], a["codigo"], a["cedula"], a["fuente"]) == ("Samuel Antonio Carao Mendez", "006827", "V-24.435.927", "listado impreso")
+    assert (b["nombre"], b["codigo"], b["cedula"]) == ("Yorqlin Yasmin Ostos Rueda", "V73911", "V-10.156.639")  # nombre mal escrito → el del listado
+    assert c["nombre"] == "Eduard Vaamonde" and c["cedula"] == "" and c["fuente"] == "manuscrito"
+
+
+def test_hojas_lectura_de_digitos_y_nombres():
+    from app.services import manuscrito, hojas
+    assert manuscrito.digitos("24435 92+.") == "24435927"
+    assert manuscrito.digitos("ØØ6827") == "006827"
+    assert manuscrito.nombre("samuel  antonio , carao") == "Samuel Antonio Carao"
+    assert hojas.mismo_codigo("0006827", "006827") and not hojas.mismo_codigo("006827", "006828")
+    assert hojas.sim_nombres("Samuel Carao", "Samuel Antonio Carao Mendez") > 0.9
+    assert hojas.sim_nombres("Samuel Carao", "Samuel Rodriguez") < 0.6
+    assert hojas.clase_pagina("IBM Employees Stock Purchase Plan (ESPP) Formulario para altas, cambios o bajas") == "formulario"
+    assert hojas.clase_pagina("Row Num TalentID Preferred First Name Preferred Last Name") == "listado"
+
+
+def test_requisitos_lista_cada_tecnologia_con_su_arreglo():
+    from app.services import requisitos
+    filas = requisitos.revisar()
+    nombres = " ".join(f["nombre"] for f in filas)
+    for clave in ("Tesseract", "TrOCR", "PyTorch", "NumPy"):
+        assert clave in nombres
+    assert all(set(f) == {"nombre", "ok", "detalle", "arreglo"} and f["arreglo"] for f in filas)

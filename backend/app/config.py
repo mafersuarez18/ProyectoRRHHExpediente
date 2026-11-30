@@ -19,9 +19,9 @@ FRONTEND_DIR = Path(_env("FRONTEND_DIR", str(BASE_DIR.parent / "frontend"))).res
 TESSERACT_CMD = _env("TESSERACT_CMD")
 OCR_LANG = _env("OCR_LANG", "spa")
 UMBRAL_CONFIANZA = int(_env("UMBRAL_CONFIANZA", "90"))
-MAX_PDFS_POR_CARGA = int(_env("MAX_PDFS_POR_CARGA", "2"))
+MAX_PDFS_POR_CARGA = int(_env("MAX_PDFS_POR_CARGA", "20"))
 SESSION_HOURS = int(_env("SESSION_HOURS", "10"))
-VERSION = "0.3.3"
+VERSION = "0.4.0"
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 if DATABASE_URL.startswith("sqlite:///"):

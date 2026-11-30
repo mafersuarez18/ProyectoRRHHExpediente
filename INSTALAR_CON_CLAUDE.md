@@ -8,7 +8,10 @@ Claude: tu objetivo es dejar el sistema funcionando en este equipo **igual que e
 
 - PostgreSQL local con la base `expedientes` y el usuario `rrhh`.
 - Los 12 empleados ficticios de demostración.
-- OCR local (Tesseract en español) para leer PDF escaneados.
+- **Tesseract OCR 5.4** (obligatorio) con español, para leer PDF escaneados.
+- **Lectura de escritura a mano** (obligatoria): PyTorch CPU + transformers + el modelo local TrOCR, para los documentos llenados a mano (p. ej. lotes de acciones ESPP).
+- Verificación de tecnologías en verde: `backend\.venv\Scripts\python backend\tools\verificar_requisitos.py` termina en *"Todo lo necesario está instalado"*.
+- La revisión automática después de cada `git pull` activada (`git config core.hooksPath` = `backend/hooks`).
 - Las pruebas automáticas pasando.
 - Un acceso directo **"Expedientes RRHH"** en el escritorio que abre el sistema y, si el servidor está apagado, lo enciende en segundo plano.
 
@@ -17,12 +20,38 @@ Habla con la persona en español y sin tecnicismos.
 ## Contexto que debes respetar
 
 - Es un sistema de expedientes de RR. HH. de IBM Venezuela.
-- **Todo es local, por privacidad:** no subas datos a servicios externos y no uses IA externa en el sistema.
+- **Todo es local, por privacidad:** no subas datos a servicios externos y no uses IA externa en el sistema. El modelo de escritura a mano se **descarga una vez** y luego corre en el equipo; ninguna imagen ni dato sale de él.
 - **Nunca escribas en archivos la clave del usuario `postgres`** ni la pongas en un commit. La clave de `rrhh` vive solo en `backend/.env`, que está en `.gitignore`.
 - **No hagas commit ni push** salvo que la persona lo pida.
 - **No borres la carpeta `prototipo/`.** Está pendiente de borrar, pero solo cuando la dueña del proyecto lo confirme.
 
 - **En la base puede haber datos reales de empleados.** No abras ni muestres su contenido (documentos, nombres, cédulas); verifica con conteos. Nunca los uses en pruebas ni en commits.
+
+## Tecnologías obligatorias (todas locales)
+
+El sistema **no funciona completo** sin todas estas. El instalador y `actualizar.bat` las instalan solos y se detienen con error si alguna falla.
+
+| Tecnología | Versión | Para qué | Cómo se instala |
+|---|---|---|---|
+| Python | 3.11 o superior | Ejecuta el sistema | `winget install -e --id Python.Python.3.11` (marcar "Add to PATH") |
+| PostgreSQL | 16 o superior (se usa 18) | Base de datos local | `winget install -e --id PostgreSQL.PostgreSQL.18` |
+| Git | cualquiera reciente | Traer el código | `winget install -e --id Git.Git` |
+| **Tesseract OCR** | **5.4** (probado 5.4.0.20240606), en `C:\Program Files\Tesseract-OCR` | Leer texto impreso de PDF escaneados y detectar páginas giradas | [backend/instalar_ocr.ps1](backend/instalar_ocr.ps1) → `winget install -e --id UB-Mannheim.TesseractOCR --version 5.4.0.20240606`. Windows pide permiso |
+| Idioma español (`spa.traineddata`) | 4.1.0 | OCR en español | Viene en el repositorio (`backend/tessdata`). `osd` y `eng` se copian solos desde Tesseract al iniciar |
+| Librerías de Python | fijas en [backend/requirements.txt](backend/requirements.txt) (incluye `numpy`, `pytesseract`, `pypdfium2`) | Lectura de PDF, tablas, servidor | `pip install -r requirements.txt` |
+| **PyTorch (solo CPU)** | 2.15.0 | Motor de la lectura de escritura a mano | [backend/tools/instalar_manuscrito.py](backend/tools/instalar_manuscrito.py), desde `https://download.pytorch.org/whl/cpu`. No necesita tarjeta gráfica |
+| **transformers, sentencepiece, huggingface_hub** | 4.57.6 / 0.2.3 / 0.36.2 | Lectura de escritura a mano | Mismo script; versiones fijas en [backend/requirements-manuscrito.txt](backend/requirements-manuscrito.txt) |
+| **Modelo TrOCR** `microsoft/trocr-base-handwritten` | — (~1,3 GB) | Entender nombres, códigos y cédulas escritos a mano | Mismo script; queda en `backend/modelos/` (no se sube a git) |
+
+Descarga total la primera vez: unos **1,5 GB** (PyTorch + modelo). Hace falta internet hacia `pypi.org`, `download.pytorch.org` y `huggingface.co`; si la red corporativa los bloquea, pide acceso o instala desde otra red.
+
+Para comprobar todo de una vez (debe decir `[OK]` en cada línea):
+
+```
+backend\.venv\Scripts\python backend\tools\verificar_requisitos.py
+```
+
+También se ve en *Configuración → Almacenamiento → Tecnologías de lectura instaladas en este equipo*.
 
 ## Si el sistema YA está instalado en este equipo: solo actualizar
 
@@ -32,9 +61,13 @@ Haz doble clic en `backend\actualizar.bat`, o a mano:
 2. `git pull`
 3. Abrir con el acceso directo del escritorio.
 
-No hay más pasos: las tablas y el catálogo de documentos se actualizan solos al arrancar, sin borrar datos, y el idioma español del OCR viene en el repositorio. Solo la **primera vez** hace falta además Tesseract: `actualizar.bat` lo instala si falta (o ejecuta `powershell -ExecutionPolicy Bypass -File backend\instalar_ocr.ps1`; Windows pide permiso).
+`actualizar.bat` además instala lo que falte o haya cambiado (dependencias, Tesseract 5.4, escritura a mano) y verifica todo; si algo falla se detiene y muestra qué. Las tablas y el catálogo de documentos se actualizan solos al arrancar, sin borrar datos.
 
-Comprueba que `http://127.0.0.1:8000/api/salud` devuelve `"version":"0.3.3"` y que *Configuración → Almacenamiento* muestra el OCR activo. Si hay cargas que se subieron sin OCR, usa **Volver a leer** en su revisión.
+**Con un `git pull` normal también:** el instalador y `actualizar.bat` activan `git config core.hooksPath backend/hooks`. Desde entonces, cada `git pull` ejecuta [backend/hooks/post-merge](backend/hooks/post-merge), que instala las tecnologías nuevas o faltantes y avisa si algo quedó sin instalar. En un equipo que se actualizó antes de este cambio, ejecuta **una vez** `backend\actualizar.bat` (o `git config core.hooksPath backend/hooks`) para activarlo.
+
+Claude: después de cualquier `git pull` corre siempre `backend\.venv\Scripts\python backend\tools\verificar_requisitos.py`. Si algo dice `FALTA`, instálalo con el comando que indica antes de dar por terminada la actualización.
+
+Comprueba que `http://127.0.0.1:8000/api/salud` devuelve `"version":"0.4.0"` y que *Configuración → Almacenamiento* muestra "Todo instalado" en *Tecnologías de lectura*. Si hay cargas que se subieron sin OCR, usa **Volver a leer** en su revisión.
 
 ## Pasos (instalación desde cero)
 
@@ -75,7 +108,10 @@ Es un repositorio privado. Si git pide iniciar sesión, la persona debe hacerlo 
 El script [backend/instalar.ps1](backend/instalar.ps1) hace todo:
 
 - crea `backend/.venv` e instala las dependencias;
-- instala Tesseract (OCR) con winget si falta; Windows puede pedir permiso;
+- instala **Tesseract 5.4** con winget si falta o es más viejo; Windows puede pedir permiso;
+- instala la **lectura de escritura a mano** (PyTorch CPU, transformers y el modelo TrOCR, ~1,5 GB);
+- verifica que no falte ninguna tecnología (si falta una, se detiene con error: arréglalo y vuelve a ejecutarlo);
+- activa la revisión automática después de cada `git pull`;
 - crea el usuario `rrhh` con una clave aleatoria y la base `expedientes`;
 - escribe `backend/.env`;
 - crea las tablas, el catálogo de documentos, el usuario admin y la demo;
@@ -99,7 +135,7 @@ Opciones del instalador:
 - `-SinPruebas`: no corre las pruebas.
 - `-SinAcceso`: no crea el acceso directo.
 
-La salida debe terminar en `==> Listo` y mostrar `52 passed` (o más) en las pruebas.
+La salida debe terminar en `==> Listo` y mostrar `57 passed` (o más) en las pruebas.
 
 ### 4. Verificar
 
@@ -114,7 +150,8 @@ La salida debe terminar en `==> Listo` y mostrar `52 passed` (o más) en las pru
    - Clave: `Cambiar.2026`
 
    Recomiéndale cambiar la clave en *Configuración → Usuarios*.
-4. En *Configuración → Almacenamiento* debe decir **PostgreSQL** y mostrar el OCR activo.
+4. En *Configuración → Almacenamiento* debe decir **PostgreSQL**, mostrar el OCR activo y **"Todo instalado"** en *Tecnologías de lectura*.
+5. Confirma `git config core.hooksPath` → `backend/hooks`.
 
 ### 5. Informar
 
@@ -141,7 +178,11 @@ Para llevar datos reales habría que hacer un respaldo con `pg_dump` y copiar `b
 | "PostgreSQL rechazo la operacion" | Clave de `postgres` incorrecta. Pedirla de nuevo |
 | "PostgreSQL no responde" | Servicio apagado: `services.msc` → `postgresql-x64-NN` → Iniciar |
 | El acceso directo dice "No se pudo encender el servidor" | Ver `backend\logs\servidor.log`. Si el puerto 8000 está ocupado, ejecutar `backend\detener.bat` |
-| Páginas "Sin clasificar 0%" y aviso de OCR | Falta Tesseract: `backend\instalar_ocr.ps1`, reiniciar el sistema y **Volver a leer** |
+| Páginas "Sin clasificar 0%" y aviso de OCR | Falta Tesseract 5.4: `backend\instalar_ocr.ps1`, reiniciar el sistema y **Volver a leer** |
+| Un lote escrito a mano (acciones/bonos) queda todo "Sin asignar" | Falta la lectura de escritura a mano: `backend\.venv\Scripts\python backend\tools\instalar_manuscrito.py`, reiniciar y **Volver a leer** en el detalle del año |
+| `verificar_requisitos.py` dice FALTA | Ejecutar el comando que muestra debajo, o `backend\actualizar.bat` |
+| Falla la descarga de PyTorch o del modelo | La red bloquea `download.pytorch.org` o `huggingface.co`: pedir acceso o instalar desde otra red y reintentar (es seguro repetir) |
+| Detección de páginas giradas no funciona | Falta `backend\tessdata\osd.traineddata`: se copia sola al iniciar si Tesseract está en `C:\Program Files\Tesseract-OCR` |
 | Falla `pip install` | Proxy o red corporativa: reintentar o pedir acceso a pypi.org |
 | Las pantallas se ven sin estilos | El frontend carga Tailwind y las fuentes desde internet (pendiente de copiarlos al servidor) |
 

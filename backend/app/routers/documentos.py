@@ -15,8 +15,8 @@ from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento, Usuari
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import cargas as svc
 from ..services import pdf, repetidos
-from ..services.acciones import fecha_documento, registrar_desde_pdf
-from ..services.completitud import ACCIONES, CEDULA_CONYUGE, documento_dict
+from ..services.acciones import fecha_documento, registrar_anual, tipo_anual
+from ..services.completitud import ANUALES, BONOS, CEDULA_CONYUGE, documento_dict
 from ..services.identidad import identificar
 from .empleados import EmpleadoIn, crear_empleado
 
@@ -70,8 +70,8 @@ def _decidir_repetido(db: Session, d: Documento, body: Validacion) -> list:
     tipo, datos = body.tipo or d.tipo_key, body.datos if body.datos is not None else (d.datos or {})
     if d.estado == "ok" or not tipo:
         return []
-    if tipo == ACCIONES:
-        viejos, historial = repetidos.acciones_iguales(db, d.empleado_id, datos), False
+    if tipo in ANUALES:
+        viejos, historial = repetidos.anuales_iguales(db, tipo, d.empleado_id, datos), False
         cuales = [{"id": None, "detalle": f"{a.tipo} {a.anio}"} for a in viejos]
     else:
         t = db.get(TipoDocumento, tipo)
@@ -126,18 +126,22 @@ def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usu
         if d.familiar_id:
             db.get(Familiar, d.familiar_id).fecha_nacimiento = nac
         d.datos = {**(d.datos or {}), "Fecha de nacimiento": body.fecha_nacimiento}
-    if d.tipo_key == ACCIONES:  # no va al checklist: pasa al registro anual de acciones
+    if d.tipo_key in ANUALES:  # no va al checklist: pasa al registro anual (acciones o bonos)
+        clave = d.tipo_key
+        tipo_reg = tipo_anual(d.datos, clave)
+        if not tipo_reg:
+            raise HTTPException(400, "Indique el tipo de bono del recibo (p. ej. Bono vacacional)")
         ruta = STORAGE_DIR / d.archivo if d.archivo else None
         paginas = [(ruta, i) for i in range(pdf.contar_paginas(ruta))] if ruta and ruta.exists() else []
         for vieja in viejos:
             db.delete(vieja)
-        a = registrar_desde_pdf(db, d.empleado, fecha_documento(d.datos), paginas, d.origen or f"documento_{d.id}.pdf")
-        registrar(db, u.usuario, "accion", f"Registró {a.tipo} {a.anio}", d.empleado_id)
+        a = registrar_anual(db, clave, d.empleado, fecha_documento(d.datos, clave), tipo_reg, paginas, d.origen or f"documento_{d.id}.pdf")
+        registrar(db, u.usuario, "bono" if clave == BONOS else "accion", f"Registró {a.tipo} {a.anio}", d.empleado_id)
         db.delete(d)
         db.commit()
-        return {"id": doc_id, "estado": "ok", "accion": a.id, "anio": a.anio}
+        return {"id": doc_id, "estado": "ok", "bono" if clave == BONOS else "accion": a.id, "anio": a.anio}
     d.estado, d.motivo, d.validado_por, d.validado_en = "ok", None, u.usuario, datetime.now()
-    if viejos and d.tipo_key != ACCIONES:
+    if viejos and d.tipo_key not in ANUALES:
         repetidos.aplicar(viejos, d, body.repetido)
     db.flush()
     db.refresh(d)
@@ -307,6 +311,25 @@ def png_carga(carga_id: int, n: int, ancho: int = 900, db: Session = Depends(get
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_bytes(pdf.render_png(STORAGE_DIR / ref[0], ref[1], min(ancho, 1600), giro))
     return FileResponse(cache, media_type="image/png")
+
+
+class GiroIn(BaseModel):
+    grados: int  # 90 = a la derecha, -90 = a la izquierda, 180 = de cabeza
+
+
+@router.post("/cargas/{carga_id}/pagina/{n}/girar")
+def girar_pagina(carga_id: int, n: int, body: GiroIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Gira una página de la carga y lo recuerda: se ve así en la revisión y se guarda así en el expediente."""
+    c = _carga(db, carga_id)
+    if body.grados % 90:
+        raise HTTPException(400, "Solo se puede girar de 90 en 90 grados")
+    if not c.paginas or not 1 <= n <= len(c.paginas):
+        raise HTTPException(404, "Página inexistente")
+    paginas = [dict(p) for p in c.paginas]
+    paginas[n - 1]["giro"] = (paginas[n - 1].get("giro", 0) + body.grados) % 360
+    c.paginas = paginas
+    db.commit()
+    return {"pagina": n, "giro": paginas[n - 1]["giro"]}
 
 
 class PropuestaIn(BaseModel):

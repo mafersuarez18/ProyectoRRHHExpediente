@@ -21,7 +21,7 @@ App.ready(async D => {
   };
 
   const origen = o => ({ 'Digital': ['bg-ib-10 text-ib-70', 'cloud_done'], 'Físico digitalizado': ['bg-ok-bg text-ok-tx', 'scanner'], 'Físico pendiente': ['bg-er-bg text-er-tx', 'inventory_2'], 'En curso': ['bg-cg-20 text-cg-70', 'pending'] }[o] || ['bg-cg-20 text-cg-70', 'folder']);
-  const opcionesEmp = sug => D.empleados.map(e => `<option value="${esc(e.id)}" ${e.id === sug ? 'selected' : ''}>${esc(e.nombre)} · ${esc(e.ci)}</option>`).join('');
+  const opcionesEmp = sug => window.DATA.empleados.map(e => `<option value="${esc(e.id)}" ${e.id === sug ? 'selected' : ''}>${esc(e.nombre)} · ${esc(e.ci)}</option>`).join('');
   const P = {
     anios: () => `<div class="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-3">${anios.slice().reverse().map(b => { const p = b.registros ? Math.round(b.asignados / b.registros * 100) : 0, o = origen(b.origen); return `
       <button data-y="${b.anio}" class="lift anim text-left bg-cg-10 hover:bg-white hover:ring-1 hover:ring-cg-20 p-5 flex flex-col gap-3">
@@ -31,14 +31,15 @@ App.ready(async D => {
         ${b.registros - b.asignados ? `<span class="text-[11px] text-er-tx">${b.registros - b.asignados} sin asignar</span>` : '<span class="text-[11px] text-ok-tx">Todos asociados</span>'}`
         : `<div class="text-xs text-er-tx bg-er-bg/60 p-2">${b.nota ? esc(b.nota) + '. ' : ''}Sin documentos digitales todavía.</div>${editar ? '<span class="text-xs text-ib-60 font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>Cargar ahora</span>' : ''}`}
       </button>`; }).join('')}</div>`,
-    sin: () => sin.length ? `<p class="text-sm text-cg-70 mb-4">Registros en los que el sistema no pudo leer la cédula con seguridad. Se propone el empleado más parecido; confirma o elige otro.</p>
-      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[960px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-3">Página</th><th class="px-3">Datos leídos</th><th class="px-3">${C.uno}</th><th class="px-3 w-[340px]">Asignar a</th><th class="px-3 text-right">Acción</th></tr></thead>
+    sin: () => sin.length ? `<div class="flex flex-wrap items-start justify-between gap-3 mb-4"><p class="text-sm text-cg-70 max-w-3xl">Registros que el sistema no pudo asociar con seguridad. Si la persona ya está registrada, elígela y confirma. Si <strong>no está registrada</strong>, el sistema propone sus datos (leídos de la hoja, incluso escritos a mano) para registrarla con un clic.</p>
+      ${editar && nuevos().length ? `<button id="reg-todos" class="h-10 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2 shrink-0"><span class="ms text-[18px]">group_add</span>Registrar los ${nuevos().length} nuevos</button>` : ''}</div>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[960px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-3 w-[150px]">Página</th><th class="px-3 min-w-[230px]">Datos leídos</th><th class="px-3 w-[170px]">${C.uno}</th><th class="px-3 w-[340px]">Asignar a</th><th class="px-3 text-right">Acción</th></tr></thead>
       <tbody class="divide-y divide-cg-20">${sin.map(s => `<tr data-r="${s.id}" class="anim hover:bg-cg-10 transition-colors">
-        <td class="px-3 py-3"><button data-pv="${s.id}" class="flex items-center gap-2 hover:text-ib-60">${s.tiene_archivo ? `<img src="${App.url(`${C.api}/lotes/${s.lote_id}/pagina/${s.pagina}.png`)}" class="w-10 h-12 object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : App.thumb('vida', 'w-10 h-12')}<span class="text-xs text-left">${esc(s.pag)}</span></button></td>
-        <td class="px-3 py-3"><div class="mono text-xs font-semibold">${esc(s.nombre)}</div><div class="mono text-xs ${/\?|Ilegible|O/.test(s.ci) ? 'text-er-tx' : 'text-cg-60'}">${esc(s.ci)}</div></td>
-        <td class="px-3 py-3"><div>${esc(s.tipo)}</div><div class="text-xs text-cg-60">${s.anio}</div></td>
-        <td class="px-3 py-3"><select data-sel="${s.id}" class="w-full h-9 px-2 bg-cg-10 text-sm border-b-2 border-ib-60">${s.sugerido ? '' : '<option value="">Elegir empleado…</option>'}${opcionesEmp(s.sugerido)}</select><div class="text-[11px] mt-1 ${s.coincide >= 85 ? 'text-ok-tx' : 'text-wr-tx'}">${s.sugerido ? `Sugerido por coincidencia: ${s.coincide}%` : 'Sin sugerencia'}</div></td>
-        <td class="px-3 py-3 text-right">${editar ? `<button data-ok="${s.id}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold inline-flex items-center gap-1"><span class="ms text-[15px]">check</span>Confirmar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td class="px-3 py-3 align-top"><button data-pv="${s.id}" title="${esc(s.pag)}" class="flex items-start gap-2 hover:text-ib-60 text-left">${s.tiene_archivo ? `<img src="${App.url(`${C.api}/lotes/${s.lote_id}/pagina/${s.pagina}.png`)}" class="w-10 h-12 shrink-0 object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : App.thumb('vida', 'w-10 h-12 shrink-0')}<span class="min-w-0"><span class="block text-sm font-semibold whitespace-nowrap">${esc(s.paginas || s.pag)}</span>${s.archivo ? `<span class="block text-[11px] text-cg-60 truncate max-w-[90px]">${esc(s.archivo)}</span>` : ''}</span></button></td>
+        <td class="px-3 py-3 align-top"><div class="text-sm font-semibold leading-snug">${esc(s.nombre)}</div><div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs"><span class="mono whitespace-nowrap ${/\?|Ilegible|O/.test(s.ci) ? 'text-er-tx' : 'text-cg-70'}"><span class="text-cg-60">C.I.</span> ${esc(s.ci)}</span>${s.codigo ? `<span class="mono whitespace-nowrap text-cg-70"><span class="text-cg-60">N°</span> ${esc(s.codigo)}</span>` : ''}</div>${s.propuesta && s.propuesta.fuente === 'listado impreso' ? '<div class="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-ok-bg text-ok-tx text-[11px] whitespace-nowrap"><span class="ms text-[13px]">verified</span>Confirmado con el listado impreso</div>' : ''}</td>
+        <td class="px-3 py-3 align-top"><div class="leading-snug">${esc(s.tipo)}</div><div class="text-xs text-cg-60">${s.anio}</div></td>
+        <td class="px-3 py-3 align-top"><select data-sel="${s.id}" class="w-full h-9 px-2 bg-cg-10 text-sm border-b-2 border-ib-60">${s.sugerido ? '' : '<option value="">Elegir empleado registrado…</option>'}${opcionesEmp(s.sugerido)}</select><div class="text-[11px] mt-1 ${s.coincide >= 85 ? 'text-ok-tx' : 'text-wr-tx'}">${s.sugerido ? `Sugerido por coincidencia: ${s.coincide}%` : s.nuevo ? '<span class="inline-flex items-center gap-1 px-1.5 bg-wr-bg text-wr-tx font-semibold"><span class="ms text-[13px]">person_off</span>No está registrado</span>' : 'Sin sugerencia'}</div></td>
+        <td class="px-3 py-3 align-top text-right whitespace-nowrap">${editar ? `${s.nuevo || !s.sugerido ? `<button data-reg="${s.id}" class="h-9 px-3 ${s.nuevo ? 'bg-ib-60 hover:bg-ib-hover text-white' : 'bg-cg-10 hover:bg-cg-20'} text-xs font-semibold inline-flex items-center gap-1 mr-1"><span class="ms text-[15px]">person_add</span>Registrar empleado</button>` : ''}<button data-ok="${s.id}" class="h-9 px-4 ${s.nuevo ? 'bg-cg-10 hover:bg-cg-20' : 'bg-ib-60 hover:bg-ib-hover text-white'} text-xs font-semibold inline-flex items-center gap-1"><span class="ms text-[15px]">check</span>Asignar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : `<div class="py-16 text-center pop"><span class="ms fill text-ok text-[48px]">task_alt</span><div class="font-semibold mt-2">${C.Todos}</div><div class="text-sm text-cg-60">No quedan registros por asignar.</div></div>`
   };
   let actual = App.qs('tab') === 'sin' ? 'sin' : 'anios';
@@ -51,10 +52,27 @@ App.ready(async D => {
     const d = await App.api(C.api + '/anios/' + y);
     const ov = App.drawer(`${C.Plural} ${y}`, `<div class="text-sm text-cg-70 mb-4">${b.docs} documentos · ${b.registros} registros · origen: ${esc(b.origen)}</div>
       <table class="w-full text-sm"><thead><tr class="bg-cg-10 text-[11px] uppercase h-9 text-left"><th class="px-3">${C.tipo}</th><th class="px-3 text-right">Registros</th></tr></thead><tbody class="divide-y divide-cg-20">${Object.entries(d.por_tipo).map(r => `<tr><td class="px-3 py-2.5">${esc(r[0])}</td><td class="px-3 text-right mono">${r[1]}</td></tr>`).join('') || '<tr><td colspan="2" class="px-3 py-4 text-cg-60">Sin registros.</td></tr>'}</tbody></table>
-      <h3 class="font-semibold text-sm mt-6 mb-2">Documentos fuente</h3><div class="space-y-2">${d.lotes.map(l => `<div class="flex items-center gap-3 bg-cg-10 p-2"><span class="ms text-er">picture_as_pdf</span><span class="text-sm flex-1">${esc(l.nombre_archivo)} <span class="text-xs text-cg-60">· ${esc(l.tipo_bono)}</span></span><span class="mono text-xs text-cg-60">${l.paginas ? l.paginas + ' págs' : 'sin archivo'}</span>${l.tiene_archivo ? `<button data-lote="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Ver PDF"><span class="ms text-[18px]">visibility</span></button>` : ''}</div>`).join('') || '<p class="text-sm text-cg-60">No hay documentos cargados.</p>'}</div>
+      <h3 class="font-semibold text-sm mt-6 mb-2">Documentos fuente</h3><div class="space-y-2">${d.lotes.map(l => `<div class="flex items-center gap-3 bg-cg-10 p-2"><span class="ms text-er">picture_as_pdf</span><span class="text-sm flex-1">${esc(l.nombre_archivo)} <span class="text-xs text-cg-60">· ${esc(l.tipo_bono)}</span></span><span class="mono text-xs text-cg-60">${l.paginas ? l.paginas + ' págs' : 'sin archivo'}</span>${l.tiene_archivo ? `<button data-lote="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Ver PDF"><span class="ms text-[18px]">visibility</span></button>${editar ? `<button data-releer="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Volver a leer (lo ya asignado no se toca)"><span class="ms text-[18px]">refresh</span></button>` : ''}` : ''}</div><div data-prog="${l.id}" class="hidden px-2 pb-2 -mt-1 bg-cg-10"><div class="flex justify-between text-[11px] text-cg-70 mb-1"><span>Leyendo páginas (también lo escrito a mano)…</span><span data-pp class="mono">0%</span></div><div class="h-1.5 bg-white"><div data-pb class="h-full bg-ib-60" style="width:0;transition:width .2s"></div></div></div>`).join('') || '<p class="text-sm text-cg-60">No hay documentos cargados.</p>'}</div>
       ${editar ? `<div class="mt-6 flex items-center gap-2"><label class="text-xs text-cg-70">Origen del año:</label><select id="org" class="h-9 px-2 bg-cg-10 text-sm">${['Digital', 'Físico digitalizado', 'Físico pendiente', 'En curso'].map(o => `<option ${o === b.origen ? 'selected' : ''}>${o}</option>`).join('')}</select></div>` : ''}`,
       editar ? `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cerrar</button><button id="mas" class="h-10 px-5 bg-ib-60 text-white text-sm">Cargar más PDF de ${y}</button>` : '');
-    ov.addEventListener('click', ev => { const l = ev.target.closest('[data-lote]'); if (l) App.openDoc(null, `${C.Plural} ${y}`, '', App.url(`${C.api}/lotes/${l.dataset.lote}/pdf`)); });
+    ov.addEventListener('click', async ev => {
+      const l = ev.target.closest('[data-lote]'); if (l) App.openDoc(null, `${C.Plural} ${y}`, '', App.url(`${C.api}/lotes/${l.dataset.lote}/pdf`));
+      const r = ev.target.closest('[data-releer]'); if (r) {
+        r.disabled = true;
+        let lote;
+        try { lote = await App.api(`${C.api}/lotes/${r.dataset.releer}/reprocesar`, { method: 'POST' }); } catch (err) { r.disabled = false; return; }
+        const box = ov.querySelector(`[data-prog="${lote.id}"]`); box.classList.remove('hidden');
+        while (lote.estado === 'procesando') {
+          await new Promise(res => setTimeout(res, 1500));
+          lote = await App.api(`${C.api}/lotes/${lote.id}`);
+          const pct = Math.round(lote.procesadas / (lote.paginas || 1) * 100);
+          box.querySelector('[data-pb]').style.width = pct + '%'; box.querySelector('[data-pp]').textContent = pct + '%';
+        }
+        await cargarDatos(); kpis(); show(actual);
+        if (lote.estado === 'error') App.toast('No se pudo leer el PDF', 'er', lote.error);
+        else { App.closeDrawer(); App.toast('Lectura terminada', 'ok', `${sin.length} registros por revisar en "Sin asignar"`); show('sin'); }
+      }
+    });
     const org = ov.querySelector('#org');
     if (org) org.onchange = async () => { await App.api(`${C.api}/anios/${y}`, { method: 'PUT', body: { origen: org.value, nota: b.nota || '' } }); App.toast('Origen actualizado', 'ok'); await cargarDatos(); kpis(); show(actual); };
     const mas = ov.querySelector('#mas'); if (mas) mas.onclick = () => cargar(y);
@@ -102,10 +120,70 @@ App.ready(async D => {
       if (!err) App.toast(`${C.Plural} ${y}: PDF procesados`, 'ok', `${nuevosSin} registros por asignar`);
     };
   };
+  const nuevos = () => sin.filter(s => s.nuevo && s.propuesta);
+  const prop = s => s.propuesta || {};
+  const recargar = async () => { await App.reload(); await cargarDatos(); kpis(); show('sin'); };
+
+  /** Formulario de registro con los datos leídos (se pueden corregir antes de guardar) */
+  const registrar = s => {
+    const p = prop(s), f = (n, l, v, extra = '') => `<div><label class="block text-xs text-cg-70 mb-1">${l}</label><input name="${n}" value="${esc(v || '')}" ${extra} class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm"/></div>`;
+    const ov = App.drawer('Registrar empleado y asociar el documento', `
+      <div class="bg-cg-90 mb-4" style="height:360px">${s.tiene_archivo ? `<iframe src="${App.url(`${C.api}/lotes/${s.lote_id}/pdf`)}#page=${s.pagina}" class="w-full h-full bg-white"></iframe>` : ''}</div>
+      <div class="bg-ib-10 text-ib-80 text-xs p-3 mb-4 flex gap-2"><span class="ms text-[16px]">edit_note</span><span>Datos leídos de la hoja${p.fuente === 'listado impreso' ? ' (nombre y N° confirmados con el listado impreso)' : ', algunos escritos a mano'}. Compárelos con el documento y corrija lo que haga falta.</span></div>
+      <form id="rf" class="grid grid-cols-2 gap-4"><div class="col-span-2">${f('nombre', 'Nombre completo *', p.nombre || (s.nombre !== 'Ilegible' ? s.nombre : ''), 'required minlength="3"')}</div>
+        ${f('cedula', 'Cédula *', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), 'required minlength="5" placeholder="V-00.000.000"')}${f('id', 'N° de empleado', p.codigo || s.codigo, 'placeholder="Vacío = provisional"')}
+        ${f('cargo', 'Cargo', '')}${f('area', 'Área', '')}</form>
+      ${p.correo ? `<p class="text-[11px] text-cg-60 mt-3">Correo leído: <span class="mono">${esc(p.correo)}</span></p>` : ''}`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar y asociar</button>`);
+    ov.querySelector('#rf-ok').onclick = async () => {
+      const fm = ov.querySelector('#rf'); if (!fm.reportValidity()) return;
+      try {
+        const r = await App.api(`${C.api}/${s.id}/registrar-empleado`, { body: Object.fromEntries(new FormData(fm)) });
+        App.closeDrawer(); App.toast('Empleado registrado', 'ok', `${r.nombre} · ${r.asignados} documento(s) asociado(s)`);
+        await recargar();
+      } catch (err) {}
+    };
+  };
+
+  /** Revisión en bloque: tabla editable con todas las personas nuevas */
+  const registrarTodos = () => {
+    const lista = nuevos();
+    const ov = App.drawer(`Registrar ${lista.length} empleados nuevos`, `
+      <p class="text-sm text-cg-70 mb-3">Revise los datos leídos (algunos escritos a mano). Puede corregirlos aquí o desmarcar a quien no quiera registrar todavía. Haga clic en la página para ver el documento.</p>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead><tr class="bg-cg-10 text-[11px] uppercase h-9 text-left"><th class="px-2 w-8"><input type="checkbox" id="rt-all" checked/></th><th class="px-2">Pág.</th><th class="px-2">Nombre completo</th><th class="px-2 w-40">Cédula</th><th class="px-2 w-32">N° empleado</th></tr></thead>
+      <tbody class="divide-y divide-cg-20">${lista.map(s => { const p = prop(s), falta = !p.nombre || !p.cedula; return `<tr data-rt="${s.id}" class="${falta ? 'bg-wr-bg/40' : ''}">
+        <td class="px-2"><input type="checkbox" data-chk ${falta ? '' : 'checked'}/></td><td class="px-2"><button data-ver="${s.id}" class="text-ib-60 hover:underline mono text-xs whitespace-nowrap">${esc(s.pag.split('·').pop().trim())}</button></td>
+        <td class="px-2 py-1.5"><input data-k="nombre" value="${esc(p.nombre || '')}" class="w-full h-8 px-2 bg-cg-10 text-sm"/></td>
+        <td class="px-2"><input data-k="cedula" value="${esc(p.cedula || '')}" placeholder="Falta" class="w-full h-8 px-2 bg-cg-10 mono text-xs ${p.cedula ? '' : 'ring-1 ring-er'}"/></td>
+        <td class="px-2"><input data-k="id" value="${esc(p.codigo || '')}" class="w-full h-8 px-2 bg-cg-10 mono text-xs"/></td></tr>`; }).join('')}</tbody></table></div>
+      <div id="rt-res" class="mt-4"></div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rt-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar seleccionados</button>`, 'max-w-4xl');
+    ov.querySelector('#rt-all').onchange = ev => ov.querySelectorAll('[data-chk]').forEach(c => c.checked = ev.target.checked);
+    ov.addEventListener('click', ev => { const v = ev.target.closest('[data-ver]'); if (v) { const s = sin.find(x => x.id === +v.dataset.ver); App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}`); } });
+    ov.querySelector('#rt-ok').onclick = async () => {
+      const filas = [...ov.querySelectorAll('[data-rt]')].filter(tr => tr.querySelector('[data-chk]').checked);
+      if (!filas.length) { App.toast('No hay nadie seleccionado', 'wr'); return; }
+      const ok = ov.querySelector('#rt-ok'); ok.disabled = true;
+      let hechos = 0, docs = 0; const errores = [];
+      for (const tr of filas) {
+        const body = Object.fromEntries([...tr.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()]));
+        ok.textContent = `Registrando ${hechos + errores.length + 1} de ${filas.length}…`;
+        try { const r = await App.api(`${C.api}/${tr.dataset.rt}/registrar-empleado`, { body, quiet: true }); hechos++; docs += r.asignados; tr.classList.add('bg-ok-bg'); tr.querySelector('[data-chk]').checked = false; }
+        catch (err) { errores.push(`${body.nombre || 'Sin nombre'}: ${err.message}`); tr.classList.add('bg-er-bg'); }
+      }
+      ov.querySelector('#rt-res').innerHTML = `<div class="bg-ok-bg text-ok-tx p-3 text-sm"><strong>${hechos}</strong> empleados registrados · <strong>${docs}</strong> documentos asociados</div>${errores.length ? `<div class="bg-er-bg text-er-tx p-3 text-xs mt-2 max-h-40 overflow-auto">${errores.map(esc).join('<br/>')}</div>` : ''}`;
+      ok.textContent = 'Registrar seleccionados'; ok.disabled = false;
+      App.toast(`${hechos} empleados registrados`, hechos ? 'ok' : 'wr', errores.length ? `${errores.length} con problemas: revíselos` : '');
+      await recargar();
+    };
+  };
+
   $('cargar').onclick = () => cargar();
   $('indiv').onclick = () => App.bonoIndividual(null, async () => { await cargarDatos(); kpis(); show(actual); }, C.clase);
   $('panel').addEventListener('click', async ev => {
     const y = ev.target.closest('[data-y]'); if (y) return detalle(+y.dataset.y);
+    if (ev.target.closest('#reg-todos')) return registrarTodos();
+    const rg = ev.target.closest('[data-reg]'); if (rg) return registrar(sin.find(x => x.id === +rg.dataset.reg));
     const pv = ev.target.closest('[data-pv]'); if (pv) { const s = sin.find(x => x.id === +pv.dataset.pv); return App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, s.tiene_archivo ? App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}` : null); }
     const ok = ev.target.closest('[data-ok]'); if (ok) {
       const id = +ok.dataset.ok, empId = document.querySelector(`[data-sel="${id}"]`).value;

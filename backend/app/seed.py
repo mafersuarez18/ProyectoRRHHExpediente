@@ -31,6 +31,10 @@ TIPOS = [
     # Opcional: solo cuenta si el empleado está inscrito en el plan (cambiar a "obligatorio" en Configuración si aplica a todos)
     ("acciones", "Acciones de IBM", "Acciones IBM", "trending_up", "opcional", "1–3",
      ["Employees Stock Purchase Plan"], ["Fecha"], ""),
+    # Recibos de bono que vengan dentro del expediente: al confirmarlos pasan a Bonos (por año), no al checklist.
+    # Palabras clave específicas a propósito: "bono vacacional" suelto también aparece en las cláusulas del contrato.
+    ("bonos", "Recibo de bono", "Recibo bono", "payments", "opcional", "1–2",
+     ["Recibo de bono", "Recibo de pago de bono"], ["Tipo de bono", "Fecha"], ""),
     ("matrimonio", "Acta de matrimonio o concubinato", "Acta matrimonio", "favorite", "casado", "1–2",
      ["Acta de matrimonio", "Registro Civil", "contrayentes", "Acta de concubinato", "unión estable de hecho"], ["Nombre del cónyuge", "Cédula del cónyuge", "Fecha"], "Paquete Seguro de Vida"),
     # Sin palabras clave: se reconoce porque es una cédula que no es la del empleado (ver services/cargas.py)

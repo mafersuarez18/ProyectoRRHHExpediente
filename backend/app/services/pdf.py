@@ -21,6 +21,16 @@ MIN_CHARS_TEXTO = 25  # menos que esto = página escaneada sin capa de texto
 # Idiomas del OCR dentro del proyecto (el instalador de Tesseract para Windows no siempre trae español)
 if (BASE_DIR / "tessdata" / f"{OCR_LANG}.traineddata").exists():
     os.environ.setdefault("TESSDATA_PREFIX", str(BASE_DIR / "tessdata"))
+    # Al usar esta carpeta, Tesseract deja de ver los archivos que trae su instalador: se copian los que
+    # hacen falta (osd = detectar páginas giradas; eng = respaldo) si están instalados y faltan aquí.
+    for _nombre in ("osd.traineddata", "eng.traineddata"):
+        _destino = BASE_DIR / "tessdata" / _nombre
+        _origen = Path(r"C:\Program Files\Tesseract-OCR\tessdata") / _nombre
+        if not _destino.exists() and _origen.exists():
+            try:
+                shutil.copyfile(_origen, _destino)
+            except OSError:
+                pass
 
 
 @lru_cache(maxsize=1)
@@ -90,6 +100,27 @@ def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
         if al_avanzar:
             al_avanzar(i + 1)
     return salida
+
+
+def imagenes_paginas(ruta: Path, dpi: int = 300):
+    """Genera (indice, imagen PIL derecha, texto propio del PDF) página por página, sin cargarlas todas en memoria."""
+    with _PDFIUM:
+        doc = pdfium.PdfDocument(str(ruta))
+        total = len(doc)
+        doc.close()
+    for i in range(total):
+        with _PDFIUM:
+            doc = pdfium.PdfDocument(str(ruta))
+            try:
+                pagina = doc[i]
+                texto = pagina.get_textpage().get_text_range() or ""
+                imagen = pagina.render(scale=dpi / 72).to_pil()
+            finally:
+                doc.close()
+        giro = giro_pagina(imagen) if ocr_disponible() else 0
+        if giro:
+            imagen = imagen.rotate(-giro, expand=True, fillcolor="white")
+        yield i, imagen, texto
 
 
 def buscar_carnet(ruta: Path, indice: int) -> dict | None:

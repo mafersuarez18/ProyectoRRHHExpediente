@@ -12,6 +12,8 @@ ORDEN_ESTADO = {"ok": 2, "rev": 1, "falta": 0}
 
 CEDULA_CONYUGE = "cedula_conyuge"
 ACCIONES = "acciones"  # se reconoce en las cargas, pero se guarda por año (tabla acciones), no en el checklist
+BONOS = "bonos"  # igual: los recibos de bono del expediente van al registro anual de bonos
+ANUALES = (ACCIONES, BONOS)
 
 
 def tiene_cedula_conyuge(e: Empleado) -> bool:

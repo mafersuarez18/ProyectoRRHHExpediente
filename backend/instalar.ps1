@@ -4,6 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File backend\instalar.ps1 -SinDemo   (base vacia, para datos reales)
 #
 # Requisitos previos: Python 3.11+ y PostgreSQL 16+ instalados (servicio encendido en el puerto 5432).
+# Instala ademas (obligatorio): Tesseract OCR 5.4 y la lectura de escritura a mano (PyTorch CPU + modelo TrOCR, ~1,5 GB).
 # Pide la clave del superusuario "postgres" (o la toma de la variable de entorno PGPASSWORD).
 # La clave de postgres NO se guarda en ningun archivo: solo se usa para crear el usuario "rrhh" y la base "expedientes".
 # Se puede ejecutar varias veces: lo que ya esta hecho se salta.
@@ -33,9 +34,19 @@ Correr $py @('-m', 'pip', 'install', '--quiet', '--upgrade', 'pip')
 Correr $py @('-m', 'pip', 'install', '--quiet', '-r', 'requirements.txt')
 Write-Host "Dependencias instaladas."
 
-# 2b. OCR: leer PDF escaneados sin texto (el idioma espanol ya viene en backend\tessdata)
-Paso "OCR (lectura de PDF escaneados)"
-& (Join-Path $backend "instalar_ocr.ps1")
+# 2b. OCR y escritura a mano (obligatorios: sin ellos los PDF escaneados y manuscritos no se asignan solos)
+Paso "Tesseract OCR 5.4 (lectura de PDF escaneados)"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $backend "instalar_ocr.ps1")
+if ($LASTEXITCODE -ne 0) { Falla "Tesseract 5.4 no quedo instalado. Revise el mensaje de arriba y vuelva a ejecutar este instalador." }
+
+Paso "Lectura de escritura a mano (descarga ~1,5 GB la primera vez)"
+Correr $py @('tools\instalar_manuscrito.py')
+
+Paso "Verificando que no falte ninguna tecnologia"
+Correr $py @('tools\verificar_requisitos.py')
+
+# Despues de cada "git pull" se revisan e instalan solas las tecnologias nuevas (backend\hooks\post-merge)
+& git -C (Split-Path $backend) config core.hooksPath backend/hooks
 
 # 3. PostgreSQL: usuario rrhh + base expedientes + .env ----------------------
 Paso "Base de datos PostgreSQL"

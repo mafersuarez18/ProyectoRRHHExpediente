@@ -38,6 +38,25 @@ def crear_tablas():
     from . import models  # noqa: F401  (registra los modelos)
     Base.metadata.create_all(engine)
     _permitir_carga_sin_empleado()
+    _columnas_nuevas()
+
+
+# Columnas agregadas después de creadas las tablas (create_all no las añade a tablas existentes)
+COLUMNAS_NUEVAS = {
+    "bonos": {"pagina_fin": "INTEGER", "codigo_leido": "VARCHAR(30)", "datos": "JSON"},
+    "acciones": {"pagina_fin": "INTEGER", "codigo_leido": "VARCHAR(30)", "datos": "JSON"},
+}
+
+
+def _columnas_nuevas():
+    insp = inspect(engine)
+    for tabla, columnas in COLUMNAS_NUEVAS.items():
+        existentes = {c["name"] for c in insp.get_columns(tabla)}
+        faltan = {k: v for k, v in columnas.items() if k not in existentes}
+        if faltan:
+            with engine.begin() as con:
+                for nombre, tipo in faltan.items():
+                    con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}"))
 
 
 def _permitir_carga_sin_empleado():

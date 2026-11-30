@@ -6,7 +6,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script><script src="assets/config.js?v=3"></script>
-<link rel="stylesheet" href="assets/app.css?v=3"/>
+<link rel="stylesheet" href="assets/app.css?v=4"/>
 </head>
 <body data-page="configuracion">
 <main id="main"><div class="p-6 space-y-4 max-w-[1600px]">
@@ -24,6 +24,7 @@ App.ready(async D => {
   if (D.usuario.rol !== 'admin') { $('panel').innerHTML = '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[40px] block mb-2">lock</span>Solo el administrador puede cambiar la configuración.</div>'; document.querySelector('[role=tablist]').hidden = true; return; }
   let T = D.tiposDocumento;
   const REGLA = { obligatorio: ['Obligatorio', 'bg-ib-10 text-ib-70', ''], casado: ['Condicional', 'bg-wr-bg text-wr-tx', 'Si está casado(a), en concubinato o tiene cónyuge registrado'], por_hijo: ['Condicional', 'bg-wr-bg text-wr-tx', 'Uno por cada hijo registrado'], opcional: ['Opcional', 'bg-cg-20 text-cg-70', ''] };
+  const ANUAL = { acciones: 'Acciones', bonos: 'Bonos' };
   const reglaChip = r => { const x = REGLA[r] || REGLA.opcional; return `<span class="px-2 py-0.5 text-[11px] font-semibold ${x[1]}">${x[0]}</span>${x[2] ? `<div class="text-[11px] text-cg-60 mt-1">${x[2]}</div>` : ''}`; };
   let flashKey = null, usuarios = [], sistema = null;
 
@@ -34,7 +35,7 @@ App.ready(async D => {
       <div class="overflow-x-auto"><table class="w-full text-sm min-w-[1100px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-4">Documento</th><th class="px-4">Regla</th><th class="px-4">Págs.</th><th class="px-4">Palabras clave</th><th class="px-4">Datos a extraer</th><th class="px-4">Activo</th><th class="px-4"></th></tr></thead>
       <tbody class="divide-y divide-cg-20">${T.map((t, i) => `<tr class="anim hover:bg-cg-10 ${flashKey === t.key ? 'flash' : ''} ${t.activo ? '' : 'opacity-60'}">
         <td class="px-4 py-3"><div class="flex items-center gap-3"><span class="ms text-ib-60">${esc(t.icon)}</span><div><div class="font-medium">${esc(t.nombre)}</div>${t.grupo ? `<div class="text-[11px] text-cg-60">Grupo: ${esc(t.grupo)}</div>` : ''}</div></div></td>
-        <td class="px-4 py-3">${reglaChip(t.regla)}</td>
+        <td class="px-4 py-3">${ANUAL[t.key] ? `<span class="px-2 py-0.5 text-[11px] font-semibold bg-ib-10 text-ib-70">Registro anual</span><div class="text-[11px] text-cg-60 mt-1 max-w-[220px]">Se detecta en el expediente y se guarda en ${ANUAL[t.key]} por año. No cuenta para la completitud.</div>` : reglaChip(t.regla)}</td>
         <td class="px-4 py-3 mono text-xs">${esc(t.paginas)}</td>
         <td class="px-4 py-3"><div class="flex flex-wrap gap-1 max-w-[320px]">${t.keywords.map(k => `<span class="px-1.5 py-0.5 bg-cg-10 mono text-[11px]">${esc(k)}</span>`).join('') || '<span class="text-er-tx text-xs">Sin palabras clave</span>'}</div></td>
         <td class="px-4 py-3 text-xs text-cg-70">${t.extraer.map(esc).join(', ') || '—'}</td>
@@ -50,6 +51,8 @@ App.ready(async D => {
       ['tune', 'Umbral de confianza', `${s.umbral}%`, 'Por debajo de este valor, el documento se marca para revisión humana.'],
       ['history', 'Historial de accesos', 'Activado', 'Se registra quién consultó, descargó o modificó cada documento.']
     ].map(c => `<div class="anim lift bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 ${c[0] === 'cloud_off' ? 'bg-ok-bg text-ok-tx' : c[0] === 'warning' ? 'bg-wr-bg text-wr-tx' : 'bg-ib-10 text-ib-60'} flex items-center justify-center"><span class="ms">${c[0]}</span></div><div><div class="text-[11px] uppercase tracking-wider text-cg-60">${c[1]}</div><div class="font-semibold">${esc(c[2])}</div></div></div><p class="text-sm text-cg-70">${c[3]}</p></div>`).join('')}</div>
+      ${(s.requisitos || []).length ? `<div class="anim bg-white p-5 mt-4"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 ${s.requisitos.every(r => r.ok) ? 'bg-ok-bg text-ok-tx' : 'bg-wr-bg text-wr-tx'} flex items-center justify-center"><span class="ms">${s.requisitos.every(r => r.ok) ? 'verified' : 'warning'}</span></div><div><div class="text-[11px] uppercase tracking-wider text-cg-60">Tecnologías de lectura instaladas en este equipo</div><div class="font-semibold">${s.requisitos.every(r => r.ok) ? 'Todo instalado' : 'Falta instalar ' + s.requisitos.filter(r => !r.ok).length + ' — ejecute backend\\actualizar.bat'}</div></div></div>
+        <ul class="text-sm divide-y divide-cg-20">${s.requisitos.map(r => `<li class="py-2 flex items-center gap-3 flex-wrap"><span class="ms text-[18px] ${r.ok ? 'text-ok-tx' : 'text-er-tx'}">${r.ok ? 'check_circle' : 'cancel'}</span><span class="flex-1 min-w-[12rem]">${esc(r.nombre)}</span><span class="mono text-xs ${r.ok ? 'text-cg-60' : 'text-er-tx'}">${esc(r.detalle)}</span>${r.ok ? '' : `<span class="w-full mono text-[11px] text-cg-60 pl-8">${esc(r.arreglo)}</span>`}</li>`).join('')}</ul></div>` : ''}
       <p class="text-xs text-cg-60 mt-3">Versión ${esc(s.version)} · La conexión y las rutas se cambian en el archivo <span class="mono">backend/.env</span>.</p>`; }
   };
   let cur = 'tipos';

@@ -150,6 +150,9 @@ class Bono(Base):
     cedula_leida: Mapped[str] = mapped_column(String(30), default="")
     sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     coincidencia: Mapped[int] = mapped_column(Integer, default=0)
+    pagina_fin: Mapped[int | None] = mapped_column(Integer, nullable=True)  # si ocupa varias páginas seguidas
+    codigo_leido: Mapped[str | None] = mapped_column(String(30), nullable=True, default="")  # N° de empleado leído
+    datos: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)  # propuesta para registrar al empleado, etc.
     lote: Mapped[LoteBono | None] = relationship()
 
 
@@ -190,6 +193,9 @@ class Accion(Base):
     cedula_leida: Mapped[str] = mapped_column(String(30), default="")
     sugerido_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     coincidencia: Mapped[int] = mapped_column(Integer, default=0)
+    pagina_fin: Mapped[int | None] = mapped_column(Integer, nullable=True)  # si ocupa varias páginas seguidas
+    codigo_leido: Mapped[str | None] = mapped_column(String(30), nullable=True, default="")  # N° de empleado leído
+    datos: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)  # propuesta para registrar al empleado, etc.
     lote: Mapped[LoteAccion | None] = relationship()
 
 

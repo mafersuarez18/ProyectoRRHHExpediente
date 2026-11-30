@@ -10,7 +10,7 @@ from .models import Ajuste, TipoDocumento
 from .seed import TIPOS
 from .services.clasificador import normalizar
 
-VERSION = "6"
+VERSION = "7"
 CLAVE = "catalogo"
 # Valores por defecto anteriores: solo se reemplazan si siguen iguales (nadie los editó)
 RENOMBRADOS = {"matrimonio": "Acta de matrimonio"}

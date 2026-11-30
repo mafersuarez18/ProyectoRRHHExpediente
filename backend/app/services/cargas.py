@@ -9,10 +9,10 @@ from ..db import SessionLocal
 from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
 from . import pdf, repetidos
 from .clasificador import _por_etiqueta, cedulas, clasificar, en_titulo, extraer_datos, formato_cedula, parece_cedula, puntuar, similitud
-from .acciones import fecha_documento, registrar_desde_pdf
+from .acciones import fecha_documento, registrar_anual, tipo_anual
 from .autollenado import completar, es_planilla_seguro
 from .identidad import nombre_en_cedula
-from .completitud import ACCIONES, CEDULA_CONYUGE, tipo_dict
+from .completitud import ANUALES, BONOS, CEDULA_CONYUGE, tipo_dict
 
 log = logging.getLogger("rrhh.cargas")
 DIF_CEDULA_PAREJA = 8_000_000  # diferencia de número de cédula típica entre personas de edad parecida
@@ -102,6 +102,14 @@ def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
     for g in grupos:
         g["origen"] = origen_paginas(paginas, g["pages"])
         g.setdefault("familiar_id", None)
+        if g["tipo"] == BONOS:  # "RECIBO DE BONO VACACIONAL" → Tipo de bono = Bono vacacional
+            texto = "\n".join(paginas[n - 1].get("texto", "") for n in g["pages"])
+            for c in g["fields"]:
+                if c[0].lower().startswith("tipo") and not c[1]:
+                    c[1] = tipo_anual({}, BONOS, texto)
+                    if c[1] and g.get("nota"):  # ya no falta: se quita de "No se pudo leer: …"
+                        g["nota"] = re.sub(rf"(, )?{re.escape(c[0])}(, )?", lambda m: ", " if m.group(1) and m.group(2) else "", g["nota"])
+                        g["nota"] = re.sub(r"No se pudo leer: ?\.\s*", "", g["nota"]).strip()
         if g["hijo"] and not g["familiar_id"]:
             nombre = next((v for c, v in g["fields"] if "nombre" in c.lower()), "")
             if nombre and hijos:
@@ -227,11 +235,15 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
     tipos = {t.key: t for t in db.query(TipoDocumento)}
     rutas = [STORAGE_DIR / a["ruta"] for a in carga.archivos]
     carpeta = Path("expedientes") / emp.id
-    creados = pendientes = descartados = complementos = acciones = conservados = 0
+    creados = pendientes = descartados = complementos = acciones = bonos = conservados = 0
     contratos: list[Documento] = []
-    for g in grupos:  # antes de guardar nada: los de acciones necesitan su fecha
-        if g.get("tipo") == ACCIONES and g.get("confirmado") and not g.get("descartar"):
-            fecha_documento({k: v for k, v in (g.get("fields") or [])})
+    texto_de = {p["n"]: p.get("texto", "") for p in carga.paginas}
+    for g in grupos:  # antes de guardar nada: acciones y bonos necesitan su fecha (y el bono, su tipo)
+        if g.get("tipo") in ANUALES and g.get("confirmado") and not g.get("descartar"):
+            datos = {k: v for k, v in (g.get("fields") or [])}
+            fecha_documento(datos, g["tipo"])
+            if g["tipo"] == BONOS and not tipo_anual(datos, BONOS, "\n".join(texto_de.get(n, "") for n in g["pages"])):
+                raise ValueError("Indique el tipo de bono del recibo (p. ej. Bono vacacional)")
 
     for g in grupos:
         if g.get("descartar"):
@@ -258,12 +270,16 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
         if confirmado and decision == repetidos.CONSERVAR:  # ya existía y se dejó el viejo
             conservados += 1
             continue
-        if confirmado and tipo.key == ACCIONES:  # no va al checklist: se guarda en su año
-            for vieja in repetidos.acciones_iguales(db, emp.id, datos) if decision == repetidos.REEMPLAZAR else []:
+        if confirmado and tipo.key in ANUALES:  # no va al checklist: se guarda en su año (acciones o bonos)
+            texto = "\n".join(texto_de.get(n, "") for n in g["pages"])
+            for vieja in repetidos.anuales_iguales(db, tipo.key, emp.id, datos, texto) if decision == repetidos.REEMPLAZAR else []:
                 db.delete(vieja)
-            registrar_desde_pdf(db, emp, fecha_documento(datos), origen_pdf(carga.paginas, rutas, g["pages"]),
-                                f"{origen_paginas(carga.paginas, g['pages'])} (carga {carga.id})")
-            acciones += 1
+            registrar_anual(db, tipo.key, emp, fecha_documento(datos, tipo.key), tipo_anual(datos, tipo.key, texto),
+                            origen_pdf(carga.paginas, rutas, g["pages"]), f"{origen_paginas(carga.paginas, g['pages'])} (carga {carga.id})")
+            if tipo.key == BONOS:
+                bonos += 1
+            else:
+                acciones += 1
             continue
 
         familiar_id = g.get("familiar_id")
@@ -326,7 +342,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
             repetidos.ordenar_contratos(sorted(vivos, key=lambda d: d.id))
     carga.estado = "confirmada"
     db.commit()
-    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos, "acciones": acciones, "conservados": conservados}
+    return {"creados": creados, "pendientes": pendientes, "descartados": descartados, "complementos": complementos, "acciones": acciones, "bonos": bonos, "conservados": conservados}
 
 
 def es_alta(conf: int) -> bool:

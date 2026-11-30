@@ -9,6 +9,8 @@ pillow==13.0.0
 openpyxl==3.1.5
 pytesseract==0.3.13
 psycopg[binary]==3.3.9
+numpy==2.4.6
+# La lectura de escritura a mano (torch, transformers) está en requirements-manuscrito.txt
 # Solo para desarrollo / pruebas
 fpdf2==2.9.0
 pytest==9.2.0

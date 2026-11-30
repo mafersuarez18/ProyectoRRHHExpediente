@@ -37,7 +37,7 @@ def test_carga_y_confirmacion_completa_el_expediente(client, ejemplos):
     assert r.status_code == 409 and "Contrato de trabajo" in r.json()["detail"]  # ya existen: hay que decidir
     grupos = [dict(g, repetido="reemplazar") for g in grupos]
     r = client.post(f"/api/cargas/{carga['id']}/confirmar", json={"grupos": grupos})
-    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0, "acciones": 0, "conservados": 0}
+    assert r.json() == {"creados": 9, "pendientes": 0, "descartados": 0, "complementos": 0, "acciones": 0, "bonos": 0, "conservados": 0}
 
     maria = _emp(client, "IBM-0482")
     assert maria["pct"] == 100
@@ -500,3 +500,65 @@ def test_documento_repetido_en_la_bandeja_pregunta(client, tmp_path):
     assert client.patch(f"/api/documentos/{p2}/datos", json={"datos": {"Fecha de fin": "40/01/2020"}}).status_code == 400
     client.patch(f"/api/documentos/{p2}/datos", json={"datos": {"Tipo de contrato": "Tiempo determinado", "Fecha de fin": "01/01/2020"}})
     assert _emp(client, e["id"])["contrato"]["vencido"]
+
+
+def test_recibo_de_bono_en_el_expediente_va_a_bonos(client, tmp_path):
+    """Un recibo de bono escaneado dentro del expediente se reconoce y, al confirmarlo, pasa al registro anual de bonos."""
+    from fpdf import FPDF
+    d = FPDF()
+    d.add_page(); d.set_font("Helvetica", size=12)
+    for l in ("RECIBO DE BONO VACACIONAL", "Nombre: VALENTINA MENDOZA DUARTE", "C.I.: V-18.420.912", "Fecha: 15/07/2024", "Recibi conforme"):
+        d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "recibo.pdf"
+    d.output(str(ruta))
+    antes = client.get("/api/empleados/IBM-0640/bonos").json()
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0640"}, files=[("archivos", ("recibo.pdf", open(ruta, "rb"), "application/pdf"))])
+    g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
+    assert [x["tipo"] for x in g] == ["bonos"]
+    assert dict(g[0]["fields"]) == {"Tipo de bono": "Bono vacacional", "Fecha": "15/07/2024"}
+    # el demo ya tiene ese mismo bono (vacacional, 15/07/2024) sin PDF: se detecta como repetido y se pregunta
+    url = f"/api/cargas/{r.json()['id']}/confirmar"
+    r2 = client.post(url, json={"grupos": [dict(g[0], confirmado=True)]})
+    assert r2.status_code == 409 and "Recibo de bono" in r2.json()["detail"]
+    res = client.post(url, json={"grupos": [dict(g[0], confirmado=True, repetido="reemplazar")]}).json()
+    assert res["bonos"] == 1 and res["creados"] == 0
+    despues = client.get("/api/empleados/IBM-0640/bonos").json()
+    assert len(despues) == len(antes)  # reemplazó el registro viejo, no lo duplicó
+    nuevo = [b for b in despues if b["id"] not in {x["id"] for x in antes}]
+    assert len(nuevo) == 1 and nuevo[0]["tipo"] == "Bono vacacional" and nuevo[0]["fecha"] == "2024-07-15" and nuevo[0]["tiene_archivo"]
+    # no cuenta para el checklist ni aparece en documentos faltantes
+    assert "bonos" not in client.get("/api/empleados/IBM-0640").json()["cells"] or client.get("/api/empleados/IBM-0640").json()["cells"]["bonos"] == "na"
+
+
+def test_registrar_empleado_desde_documento_sin_asignar(client):
+    """Un documento de acciones de alguien no registrado: se registra con un clic y se le asocia (y a los demás suyos)."""
+    from app.db import SessionLocal
+    from app.models import Accion, Bono
+    with SessionLocal() as db:
+        prop = {"nombre": "Samuel Antonio Carao Mendez", "cedula": "V-24.435.927", "codigo": "006827", "fuente": "listado impreso"}
+        a = Accion(anio=2024, tipo="Plan de compra de acciones (ESPP)", pagina=1, pagina_fin=2, nombre_leido=prop["nombre"],
+                   cedula_leida=prop["cedula"], codigo_leido="006827", datos={"propuesta": prop, "nuevo": True})
+        otro = Bono(anio=2024, tipo="Bono vacacional", pagina=3, nombre_leido="Ilegible", cedula_leida="V-24.435.927")
+        db.add_all([a, otro]); db.commit()
+        aid, bid = a.id, otro.id
+    fila = next(x for x in client.get("/api/acciones/sin-asignar").json() if x["id"] == aid)
+    assert fila["nuevo"] and fila["propuesta"]["codigo"] == "006827" and fila["pag"].endswith("pág. 1–2")
+    r = client.post(f"/api/acciones/{aid}/registrar-empleado", json={"id": "006827", "nombre": "Samuel Antonio Carao Mendez", "cedula": "V-24.435.927"})
+    assert r.status_code == 201, r.text
+    assert r.json()["asignados"] == 2  # el de acciones y el bono con su misma cédula
+    e = client.get("/api/empleados/006827").json()
+    assert e["nombre"] == "Samuel Antonio Carao Mendez" and e["ci"] == "V-24.435.927"
+    assert any(b["id"] == bid for b in client.get("/api/empleados/006827/bonos").json())
+    assert client.post(f"/api/acciones/{aid}/registrar-empleado", json={"nombre": "Otro", "cedula": "V-24.435.927"}).status_code == 409
+
+
+def test_girar_pagina_de_la_carga_queda_guardado(client, ejemplos):
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0511"},
+                    files=[("archivos", ("a.pdf", open(ejemplos / "Perez_Maria_PDF2.pdf", "rb"), "application/pdf"))])
+    cid = r.json()["id"]
+    assert client.post(f"/api/cargas/{cid}/pagina/1/girar", json={"grados": -90}).json()["giro"] == 270
+    assert client.post(f"/api/cargas/{cid}/pagina/1/girar", json={"grados": 180}).json()["giro"] == 90
+    assert client.get(f"/api/cargas/{cid}").json()["paginas"][0]["giro"] == 90
+    assert client.get(f"/api/cargas/{cid}/pagina/1.png?ancho=200").status_code == 200
+    assert client.post(f"/api/cargas/{cid}/pagina/1/girar", json={"grados": 45}).status_code == 400
+    assert client.post(f"/api/cargas/{cid}/pagina/99/girar", json={"grados": 90}).status_code == 404

@@ -12,7 +12,10 @@ from ..db import get_db
 from ..models import Accion, AnioAccion, AnioBono, Bono, Empleado, LoteAccion, LoteBono, Usuario
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import pdf
+from ..services import hojas
 from ..services.bonos import procesar_lote
+from ..services.clasificador import formato_cedula
+from .empleados import EmpleadoIn, crear_empleado
 
 PRIMER_ANIO = 2018
 
@@ -30,6 +33,27 @@ def lote_dict(l: LoteBono) -> dict:
 
 class Asignacion(BaseModel):
     empleado_id: str
+
+
+class Seleccion(BaseModel):
+    ids: list[int] = []  # vacío = todos los nuevos
+
+
+def paginas_txt(b) -> str:
+    return f"pág. {b.pagina}–{b.pagina_fin}" if getattr(b, "pagina_fin", None) else f"pág. {b.pagina}"
+
+
+def asignar_relacionados(db: Session, e: Empleado) -> int:
+    """Asigna a `e` los otros registros sin asignar (bonos y acciones) que tienen su cédula o su N° de empleado."""
+    n = 0
+    ci = formato_cedula(e.cedula)
+    for R in (Bono, Accion):
+        for r in db.query(R).filter(R.empleado_id.is_(None)):
+            leida = formato_cedula(r.cedula_leida) if r.cedula_leida and r.cedula_leida != "Ilegible" else ""
+            if (leida and leida == ci) or (r.codigo_leido and hojas.mismo_codigo(r.codigo_leido, e.id)):
+                r.empleado_id = e.id
+                n += 1
+    return n
 
 
 def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) -> APIRouter:
@@ -69,9 +93,52 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
     def sin_asignar(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
         q = db.query(Registro).filter(Registro.empleado_id.is_(None)).order_by(Registro.anio, Registro.id)
         return [{"id": b.id, "anio": b.anio, "nombre": b.nombre_leido, "ci": b.cedula_leida, "tipo": b.tipo,
-                 "pag": f"{b.lote.nombre_archivo} · pág. {b.pagina}" if b.lote else f"pág. {b.pagina}",
-                 "lote_id": b.lote_id, "pagina": b.pagina, "tiene_archivo": bool(b.lote and b.lote.archivo),
-                 "sugerido": b.sugerido_id, "coincide": b.coincidencia} for b in q]
+                 "pag": f"{b.lote.nombre_archivo} · {paginas_txt(b)}" if b.lote else paginas_txt(b),
+                 "paginas": paginas_txt(b), "archivo": b.lote.nombre_archivo if b.lote else "",
+                 "lote_id": b.lote_id, "pagina": b.pagina, "pagina_fin": b.pagina_fin, "tiene_archivo": bool(b.lote and b.lote.archivo),
+                 "sugerido": b.sugerido_id, "coincide": b.coincidencia, "codigo": b.codigo_leido or "",
+                 "propuesta": (b.datos or {}).get("propuesta"), "nuevo": bool((b.datos or {}).get("nuevo"))} for b in q]
+
+    @router.post("/{bono_id}/registrar-empleado", status_code=201)
+    def registrar_empleado(bono_id: int, body: EmpleadoIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        """El documento es de alguien que no está registrado: lo registra y le asigna este documento
+        (y cualquier otro sin asignar con su misma cédula o N° de empleado)."""
+        b = db.get(Registro, bono_id)
+        if not b:
+            raise HTTPException(404, "Registro no encontrado")
+        e = crear_empleado(db, body, u.usuario)
+        b.empleado_id = e.id
+        otros = asignar_relacionados(db, e)
+        registrar(db, u.usuario, clase, f"Registró a {e.nombre} desde {b.tipo} {b.anio} y le asignó {1 + otros} documento(s)", e.id)
+        db.commit()
+        return {"empleado_id": e.id, "nombre": e.nombre, "asignados": 1 + otros}
+
+    @router.post("/registrar-nuevos")
+    def registrar_nuevos(body: Seleccion, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        """Registra de una vez a todas las personas nuevas cuya propuesta tiene nombre y cédula."""
+        q = db.query(Registro).filter(Registro.empleado_id.is_(None))
+        if body.ids:
+            q = q.filter(Registro.id.in_(body.ids))
+        creados, asignados, errores = [], 0, []
+        for b in q.order_by(Registro.id).all():
+            if b.empleado_id:  # ya lo asignó un registro anterior de este mismo recorrido
+                continue
+            prop = (b.datos or {}).get("propuesta") or {}
+            if not (prop.get("nombre") and prop.get("cedula")):
+                errores.append(f"{paginas_txt(b)}: falta {'el nombre' if not prop.get('nombre') else 'la cédula'}")
+                continue
+            try:
+                with db.begin_nested():
+                    e = crear_empleado(db, EmpleadoIn(id=(prop.get("codigo") or "")[:20], nombre=prop["nombre"], cedula=prop["cedula"]), u.usuario)
+                    b.empleado_id = e.id
+                    asignados += 1 + asignar_relacionados(db, e)
+                creados.append(e.nombre)
+            except HTTPException as exc:
+                errores.append(f"{prop['nombre']}: {exc.detail}")
+        if creados:
+            registrar(db, u.usuario, clase, f"Registró {len(creados)} empleado(s) nuevos desde {titulo.lower()}")
+        db.commit()
+        return {"creados": len(creados), "asignados": asignados, "errores": errores}
 
     @router.post("/{bono_id}/asignar")
     def asignar(bono_id: int, body: Asignacion, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
@@ -154,6 +221,21 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         for l in creados:
             background.add_task(procesar_lote, l.id, clase)
         return [lote_dict(l) for l in creados]
+
+    @router.post("/lotes/{lote_id}/reprocesar")
+    def reprocesar(lote_id: int, background: BackgroundTasks, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        """Vuelve a leer el lote (p. ej. después de instalar el OCR). Lo ya asignado no se toca."""
+        l = db.get(Lote, lote_id)
+        if not l or not l.archivo:
+            raise HTTPException(404, "Lote no encontrado")
+        if l.estado == "procesando":
+            raise HTTPException(409, "El lote ya se está leyendo")
+        borrados = db.query(Registro).filter(Registro.lote_id == l.id, Registro.empleado_id.is_(None)).delete(synchronize_session=False)
+        l.estado, l.procesadas, l.error = "procesando", 0, ""
+        registrar(db, u.usuario, clase, f"Volvió a leer {l.nombre_archivo} ({borrados} registros sin asignar)")
+        db.commit()
+        background.add_task(procesar_lote, l.id, clase)
+        return lote_dict(l)
 
     @router.get("/lotes/{lote_id}")
     def obtener_lote(lote_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
