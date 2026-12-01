@@ -155,12 +155,12 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
             if b.empleado_id:  # ya lo asignó un registro anterior de este mismo recorrido
                 continue
             prop = (b.datos or {}).get("propuesta") or {}
-            if not (prop.get("nombre") and prop.get("cedula")):
-                errores.append(f"{paginas_txt(b)}: falta {'el nombre' if not prop.get('nombre') else 'la cédula'}")
+            if not prop.get("nombre"):  # sin cédula sí se registra: el sistema avisa hasta que se complete
+                errores.append(f"{paginas_txt(b)}: falta el nombre")
                 continue
             try:
                 with db.begin_nested():
-                    e = crear_empleado(db, EmpleadoIn(id=(prop.get("codigo") or "")[:20], nombre=prop["nombre"], cedula=prop["cedula"]), u.usuario)
+                    e = crear_empleado(db, EmpleadoIn(id=(prop.get("codigo") or "")[:20], nombre=prop["nombre"], cedula=prop.get("cedula") or ""), u.usuario)
                     b.empleado_id = e.id
                     asignados += 1 + asignar_relacionados(db, e)
                 creados.append(e.nombre)

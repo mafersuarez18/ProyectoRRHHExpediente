@@ -47,7 +47,7 @@ class Empleado(Base):
     __tablename__ = "empleados"
     id: Mapped[str] = mapped_column(String(20), primary_key=True)  # N° de empleado
     nombre: Mapped[str] = mapped_column(String(160))
-    cedula: Mapped[str] = mapped_column(String(20), unique=True)
+    cedula: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)  # vacía = falta (no se leyó en el documento)
     cargo: Mapped[str] = mapped_column(String(120), default="")
     area: Mapped[str] = mapped_column(String(120), default="")
     fecha_ingreso: Mapped[date | None] = mapped_column(Date, nullable=True)

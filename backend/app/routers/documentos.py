@@ -173,6 +173,10 @@ def bandeja(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual))
         items.append({"id": f"c{c.id}", "carga": c.id, "emp": c.empleado_id, "doc": f"Carga sin revisar · {c.total_paginas} páginas",
                       "motivo": "carga", "conf": 0, "detalle": "Se procesó pero nadie ha revisado la clasificación." if c.empleado_id
                       else "No está asociada a ningún empleado: identifíquelo o regístrelo.", "tipo": None})
+    for e in db.query(Empleado).filter((Empleado.cedula.is_(None)) | (Empleado.cedula == "")).order_by(Empleado.nombre):
+        items.append({"id": f"e{e.id}", "emp": e.id, "doc": "Falta la cédula del empleado", "motivo": "sin_cedula", "conf": 0,
+                      "detalle": "Se registró sin cédula porque no era legible o no aparecía en el documento. Agréguela en su expediente.",
+                      "tipo": None})
     for d in db.query(Documento).filter(Documento.estado == "rev").order_by(Documento.creado):
         items.append({"id": f"d{d.id}", "documento": d.id, "emp": d.empleado_id,
                       "doc": d.tipo.nombre if d.tipo else f"Página no reconocida · {d.origen}",

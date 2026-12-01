@@ -138,8 +138,9 @@ App.ready(async D => {
       <div class="bg-cg-90 mb-4" style="height:360px">${s.tiene_archivo ? `<iframe src="${App.url(`${C.api}/lotes/${s.lote_id}/pdf`)}#page=${s.pagina}" class="w-full h-full bg-white"></iframe>` : ''}</div>
       <div class="bg-ib-10 text-ib-80 text-xs p-3 mb-4 flex gap-2"><span class="ms text-[16px]">edit_note</span><span>Datos leídos de la hoja${p.fuente === 'listado impreso' ? ' (nombre y N° confirmados con el listado impreso)' : ', algunos escritos a mano'}. Compárelos con el documento y corrija lo que haga falta.</span></div>
       <form id="rf" class="grid grid-cols-2 gap-4"><div class="col-span-2">${f('nombre', 'Nombre completo *', p.nombre || (s.nombre !== 'Ilegible' ? s.nombre : ''), 'required minlength="3"')}</div>
-        ${f('cedula', 'Cédula *', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), 'required minlength="5" placeholder="V-00.000.000"')}${f('id', 'N° de empleado', p.codigo || s.codigo, 'placeholder="Vacío = provisional"')}
+        ${f('cedula', 'Cédula', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), 'minlength="5" placeholder="Vacía si no se lee"')}${f('id', 'N° de empleado', p.codigo || s.codigo, 'placeholder="Vacío = provisional"')}
         ${f('cargo', 'Cargo', '')}${f('area', 'Área', '')}</form>
+      <p class="text-[11px] text-cg-60 mt-2 flex gap-1"><span class="ms text-[14px]">info</span>Si la cédula no se lee o no aparece en el documento, déjela vacía: el empleado se registra igual y el sistema le recordará completarla (bandeja de revisión y su expediente).</p>
       ${p.correo ? `<p class="text-[11px] text-cg-60 mt-3">Correo leído: <span class="mono">${esc(p.correo)}</span></p>` : ''}`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar y asociar</button>`);
     ov.querySelector('#rf-ok').onclick = async () => {
@@ -158,10 +159,10 @@ App.ready(async D => {
     const ov = App.drawer(`Registrar ${lista.length} empleados nuevos`, `
       <p class="text-sm text-cg-70 mb-3">Revise los datos leídos (algunos escritos a mano). Puede corregirlos aquí o desmarcar a quien no quiera registrar todavía. Haga clic en la página para ver el documento.</p>
       <div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead><tr class="bg-cg-10 text-[11px] uppercase h-9 text-left"><th class="px-2 w-8"><input type="checkbox" id="rt-all" checked/></th><th class="px-2">Pág.</th><th class="px-2">Nombre completo</th><th class="px-2 w-40">Cédula</th><th class="px-2 w-32">N° empleado</th></tr></thead>
-      <tbody class="divide-y divide-cg-20">${lista.map(s => { const p = prop(s), falta = !p.nombre || !p.cedula; return `<tr data-rt="${s.id}" class="${falta ? 'bg-wr-bg/40' : ''}">
+      <tbody class="divide-y divide-cg-20">${lista.map(s => { const p = prop(s), falta = !p.nombre; return `<tr data-rt="${s.id}" class="${falta ? 'bg-wr-bg/40' : ''}">
         <td class="px-2"><input type="checkbox" data-chk ${falta ? '' : 'checked'}/></td><td class="px-2"><button data-ver="${s.id}" class="text-ib-60 hover:underline mono text-xs whitespace-nowrap">${esc(s.pag.split('·').pop().trim())}</button></td>
         <td class="px-2 py-1.5"><input data-k="nombre" value="${esc(p.nombre || '')}" class="w-full h-8 px-2 bg-cg-10 text-sm"/></td>
-        <td class="px-2"><input data-k="cedula" value="${esc(p.cedula || '')}" placeholder="Falta" class="w-full h-8 px-2 bg-cg-10 mono text-xs ${p.cedula ? '' : 'ring-1 ring-er'}"/></td>
+        <td class="px-2"><input data-k="cedula" value="${esc(p.cedula || '')}" placeholder="Falta (se pedirá luego)" title="Puede registrarlo sin cédula: el sistema le recordará completarla" class="w-full h-8 px-2 bg-cg-10 mono text-xs ${p.cedula ? '' : 'ring-1 ring-wr'}"/></td>
         <td class="px-2"><input data-k="id" value="${esc(p.codigo || '')}" class="w-full h-8 px-2 bg-cg-10 mono text-xs"/></td></tr>`; }).join('')}</tbody></table></div>
       <div id="rt-res" class="mt-4"></div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rt-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar seleccionados</button>`, 'max-w-4xl');

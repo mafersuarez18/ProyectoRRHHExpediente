@@ -585,3 +585,32 @@ def test_tareas_en_segundo_plano(client, ejemplos):
     tarea = next(x for x in t["tareas"] if x["clave"] == f"carga-{cid}")
     assert tarea["url"] == f"revision.html?carga={cid}" and tarea["estado"] in ("procesando", "por_revisar")
     assert {"activas", "tareas"} <= set(t)
+
+
+def test_registrar_empleado_sin_cedula_y_completarla_despues(client):
+    """La cédula no se lee o no aparece: se registra igual, queda el aviso y al completarla se asocia lo que la traía."""
+    from app.db import SessionLocal
+    from app.models import Accion, Bono
+    with SessionLocal() as db:
+        a = Accion(anio=2023, tipo="Plan de compra de acciones (ESPP)", pagina=5, nombre_leido="Ana Sin Cedula", cedula_leida="Ilegible",
+                   datos={"propuesta": {"nombre": "Ana Sin Cedula", "cedula": ""}, "nuevo": True})
+        a2 = Accion(anio=2023, tipo="Plan de compra de acciones (ESPP)", pagina=9, nombre_leido="Luis Tampoco", cedula_leida="Ilegible",
+                    datos={"propuesta": {"nombre": "Luis Tampoco", "cedula": ""}, "nuevo": True})
+        b = Bono(anio=2022, tipo="Bono vacacional", pagina=1, nombre_leido="Ilegible", cedula_leida="V-19.999.111")
+        db.add_all([a, a2, b]); db.commit()
+        aid, a2id, bid = a.id, a2.id, b.id
+    r = client.post(f"/api/acciones/{aid}/registrar-empleado", json={"nombre": "Ana Sin Cedula", "cedula": ""})
+    assert r.status_code == 201, r.text
+    eid = r.json()["empleado_id"]
+    e = client.get(f"/api/empleados/{eid}").json()
+    assert e["sin_cedula"] and e["ci"] == ""
+    # dos personas sin cédula no chocan entre sí
+    assert client.post("/api/acciones/registrar-nuevos", json={"ids": [a2id]}).json()["creados"] == 1
+    avisos = [x for x in client.get("/api/bandeja").json() if x["motivo"] == "sin_cedula"]
+    assert {x["emp"] for x in avisos} >= {eid}
+    # se completa: desaparece el aviso y se le asocia el bono que traía esa cédula
+    r = client.patch(f"/api/empleados/{eid}", json={"cedula": "19999111"})
+    assert r.status_code == 200 and r.json()["ci"] == "V-19.999.111" and not r.json()["sin_cedula"]
+    assert any(x["id"] == bid for x in client.get(f"/api/empleados/{eid}/bonos").json())
+    assert eid not in {x["emp"] for x in client.get("/api/bandeja").json() if x["motivo"] == "sin_cedula"}
+    assert client.patch(f"/api/empleados/{eid}", json={"cedula": "V-24.435.927"}).status_code in (200, 409)

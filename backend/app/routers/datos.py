@@ -17,7 +17,8 @@ router = APIRouter(prefix="/api", tags=["datos"])
 
 
 def contar_bandeja(db: Session) -> int:
-    return db.query(Documento).filter(Documento.estado == "rev").count() + db.query(Carga).filter(Carga.estado == "por_revisar").count()
+    return (db.query(Documento).filter(Documento.estado == "rev").count() + db.query(Carga).filter(Carga.estado == "por_revisar").count()
+            + db.query(Empleado).filter((Empleado.cedula.is_(None)) | (Empleado.cedula == "")).count())
 
 
 @router.get("/bootstrap")

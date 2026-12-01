@@ -61,7 +61,7 @@ App.ready(async D => {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2 mb-1"><h1 class="text-2xl font-semibold tracking-tight">${esc(e.nombre)}</h1>${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-bold uppercase">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-bold uppercase">Egresado</span>'}<span class="mono text-xs bg-ib-10 text-ib-70 px-2 py-0.5 font-semibold">${esc(App.num(e))}</span>${editar ? '<button id="edit-emp" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar datos"><span class="ms text-[18px]">edit</span></button>' : ''}</div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-2 mt-3">
-            ${[['Cargo', esc(e.cargo) || '—'], ['Fecha de ingreso', `${App.fmt(e.ingreso)} <span class="text-cg-60 text-xs">(${App.antig(e.ingreso)})</span>`], ['Cédula', `<span class="mono">${esc(e.ci)}</span>`], ['Estado civil', `${esc(e.civil)}${e.hijos.length ? ` · ${e.hijos.length} ${e.hijos.length === 1 ? 'hijo' : 'hijos'}` : ''}`]].map(([l, v]) => `<div><div class="text-[11px] uppercase tracking-wider text-cg-60">${l}</div><div class="text-sm">${v}</div></div>`).join('')}
+            ${[['Cargo', esc(e.cargo) || '—'], ['Fecha de ingreso', `${App.fmt(e.ingreso)} <span class="text-cg-60 text-xs">(${App.antig(e.ingreso)})</span>`], ['Cédula', e.sin_cedula ? `<span class="inline-flex items-center gap-1 px-1.5 bg-wr-bg text-wr-tx text-xs font-semibold"><span class="ms text-[14px]">warning</span>Falta</span>${editar ? ' <button data-ci-falta class="text-ib-60 text-xs hover:underline">Agregar</button>' : ''}` : `<span class="mono">${esc(e.ci)}</span>`], ['Estado civil', `${esc(e.civil)}${e.hijos.length ? ` · ${e.hijos.length} ${e.hijos.length === 1 ? 'hijo' : 'hijos'}` : ''}`]].map(([l, v]) => `<div><div class="text-[11px] uppercase tracking-wider text-cg-60">${l}</div><div class="text-sm">${v}</div></div>`).join('')}
           </div>
         </div>
       </div>
@@ -75,6 +75,9 @@ App.ready(async D => {
     $('zip').onclick = () => App.download(`/api/empleados/${enc}/expediente.zip`);
     $('ficha').onclick = () => window.print();
     if ($('edit-emp')) $('edit-emp').onclick = editarEmpleado;
+    if (e.sin_cedula && !document.getElementById('aviso-ci')) $('head').insertAdjacentHTML('afterend', `<div id="aviso-ci" class="anim bg-wr-bg text-wr-tx p-4 flex items-center gap-3 flex-wrap"><span class="ms">badge</span><div class="flex-1 text-sm"><strong>Falta la cédula de este empleado.</strong> Se registró sin ella porque no se leía o no aparecía en el documento.</div>${editar ? '<button data-ci-falta class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold">Agregar cédula</button>' : ''}</div>`);
+    else if (!e.sin_cedula && document.getElementById('aviso-ci')) document.getElementById('aviso-ci').remove();
+    document.querySelectorAll('[data-ci-falta]').forEach(b => b.onclick = () => { editarEmpleado(); setTimeout(() => { const i = document.querySelector('#ef [name=cedula]'); if (i) i.focus(); }, 50); });
 
     const TABS = [['docs', 'Documentos', s.total], ['familia', 'Familia', e.hijos.length + (e.conyuge ? 1 : 0)], ['bonos', 'Bonos', bonos.length], ['acciones', 'Acciones', acciones.length], ['complemento', 'Complemento', comps.length], ['historial', 'Historial', '']];
     $('tabs').innerHTML = TABS.map(t => `<button role="tab" data-t="${t[0]}" class="tab px-5 py-3 text-sm text-cg-70 hover:text-cg-100 whitespace-nowrap flex items-center gap-2">${t[1]}${t[2] !== '' ? `<span class="mono text-[11px] px-1.5 bg-cg-20">${t[2]}</span>` : ''}</button>`).join('');

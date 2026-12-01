@@ -50,6 +50,11 @@ COLUMNAS_NUEVAS = {
 
 def _columnas_nuevas():
     insp = inspect(engine)
+    # La cédula del empleado puede faltar (registrado desde un documento donde no se leía): se avisa hasta completarla
+    if engine.dialect.name == "postgresql":
+        if not next(c for c in insp.get_columns("empleados") if c["name"] == "cedula")["nullable"]:
+            with engine.begin() as con:
+                con.execute(text("ALTER TABLE empleados ALTER COLUMN cedula DROP NOT NULL"))
     for tabla, columnas in COLUMNAS_NUEVAS.items():
         existentes = {c["name"] for c in insp.get_columns(tabla)}
         faltan = {k: v for k, v in columnas.items() if k not in existentes}

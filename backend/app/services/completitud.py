@@ -133,7 +133,7 @@ def empleado_dict(e: Empleado, tipos: list[TipoDocumento]) -> dict:
 
     ok = sum(1 for i in items if i["st"] == "ok")
     return {
-        "id": e.id, "nombre": e.nombre, "ci": e.cedula, "cargo": e.cargo, "area": e.area,
+        "id": e.id, "nombre": e.nombre, "ci": e.cedula or "", "sin_cedula": not e.cedula, "cargo": e.cargo, "area": e.area,
         "ingreso": iso(e.fecha_ingreso), "civil": e.estado_civil, "estado": e.estado,
         "conyuge": {"id": conyuge.id, "nombre": conyuge.nombre, "ci": conyuge.cedula} if conyuge else None,
         "hijos": hijos_out, "docs": docs, "cells": cells, "items": items,

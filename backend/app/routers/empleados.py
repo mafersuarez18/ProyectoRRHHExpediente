@@ -10,7 +10,7 @@ from ..models import Accion, Bono, Empleado, Familiar, TipoDocumento, Usuario
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import excel, pdf
 from ..services.clasificador import formato_cedula
-from ..services.numero import es_provisional, provisional, renumerar
+from ..services.numero import es_provisional, provisional, provisional_sin_cedula, renumerar
 from ..services.completitud import documento_dict, empleado_dict
 
 router = APIRouter(prefix="/api/empleados", tags=["empleados"])
@@ -20,7 +20,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 class EmpleadoIn(BaseModel):
     id: str = Field("", max_length=20, pattern=r"^\s*([A-Za-z0-9][A-Za-z0-9._ -]*)?$")  # vacío = provisional; también es nombre de carpeta
     nombre: str = Field(min_length=3)
-    cedula: str = Field(min_length=5)
+    cedula: str = Field("", max_length=20)  # puede faltar: el sistema avisa hasta que se complete
     cargo: str = ""
     area: str = ""
     fecha_ingreso: date | None = None
@@ -63,13 +63,23 @@ def listar(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     return [empleado_dict(e, tipos) for e in db.query(Empleado).order_by(Empleado.nombre)]
 
 
+def _cedula(valor: str | None) -> str | None:
+    """Formato V-12.345.678 (acepta solo los dígitos). None si está vacía."""
+    v = formato_cedula(valor or "")
+    if v.isdigit() and 6 <= len(v) <= 9:
+        v = formato_cedula("V-" + v)
+    return v or None
+
+
 def crear_empleado(db: Session, body: EmpleadoIn, usuario: str) -> Empleado:
     """Agrega el empleado (sin confirmar la transacción)."""
-    ci = formato_cedula(body.cedula)
-    num = body.id.strip() or provisional(ci)
+    ci = _cedula(body.cedula)
+    if ci and len(ci) < 5:
+        raise HTTPException(400, "La cédula está incompleta")
+    num = body.id.strip() or (provisional(ci) if ci else provisional_sin_cedula(db))
     if body.id.strip() and db.get(Empleado, num):
         raise HTTPException(409, "Ya existe un empleado con ese número")
-    otro = next((x for x in db.query(Empleado) if formato_cedula(x.cedula) == ci), None)
+    otro = ci and next((x for x in db.query(Empleado) if x.cedula and formato_cedula(x.cedula) == ci), None)
     if otro:
         raise HTTPException(409, f"Ya existe un empleado con esa cédula: {otro.nombre} ({otro.id})")
     if db.get(Empleado, num):
@@ -151,8 +161,22 @@ def actualizar(emp_id: str, body: EmpleadoPatch, db: Session = Depends(get_db), 
             raise HTTPException(409, "Ya existe un empleado con ese número")
         viejo, e = e.id, renumerar(db, e, nuevo)
         registrar(db, u.usuario, "empleado", f"Cambió el N° de empleado: {viejo} → {nuevo}", nuevo)
+    if "cedula" in cambios:
+        ci = _cedula(cambios["cedula"])
+        if ci and len(ci) < 5:
+            raise HTTPException(400, "La cédula está incompleta")
+        otro = ci and db.query(Empleado).filter(Empleado.cedula == ci, Empleado.id != e.id).first()
+        if otro:
+            raise HTTPException(409, f"Ya existe un empleado con esa cédula: {otro.nombre} ({otro.id})")
+        cambios["cedula"] = ci
     for k, v in cambios.items():
-        setattr(e, k, formato_cedula(v) if k == "cedula" and v else v)
+        setattr(e, k, v)
+    if cambios.get("cedula"):  # ya tiene cédula: se le asocian los bonos/acciones sin asignar que la traían
+        from .bonos import asignar_relacionados
+        db.flush()
+        n = asignar_relacionados(db, e)
+        if n:
+            registrar(db, u.usuario, "empleado", f"Se asociaron {n} bono(s)/acción(es) por su cédula", e.id)
     registrar(db, u.usuario, "empleado", f"Actualizó datos de {e.nombre}", e.id)
     db.commit()
     return empleado_dict(e, _tipos(db))

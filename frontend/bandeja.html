@@ -23,7 +23,7 @@
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
   const editar = App.puedeEditar();
-  const M = { carga: ['Carga sin revisar', 'bg-ib-10 text-ib-70', 'pending_actions'], media: ['Confianza media', 'bg-wr-bg text-wr-tx', 'rule'], desconocido: ['Página no reconocida', 'bg-er-bg text-er-tx', 'help'], fecha: ['Fecha de nacimiento por confirmar', 'bg-ib-10 text-ib-70', 'cake'] };
+  const M = { carga: ['Carga sin revisar', 'bg-ib-10 text-ib-70', 'pending_actions'], media: ['Confianza media', 'bg-wr-bg text-wr-tx', 'rule'], desconocido: ['Página no reconocida', 'bg-er-bg text-er-tx', 'help'], fecha: ['Fecha de nacimiento por confirmar', 'bg-ib-10 text-ib-70', 'cake'], sin_cedula: ['Falta la cédula', 'bg-wr-bg text-wr-tx', 'badge'] };
   let f = 'todos', P = [];
   const cargar = async () => { P = await App.api('/api/bandeja'); App.updateBadge(P.length); };
   await cargar();
@@ -36,7 +36,7 @@ App.ready(async D => {
       <button data-v="${b.id}" class="relative shrink-0 hover:ring-2 hover:ring-ib-60" title="Ver">${b.documento && b.tiene_archivo ? `<img src="${App.url(`/api/documentos/${b.documento}/pagina/1.png?ancho=160`)}" class="w-14 h-[72px] object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : b.carga ? `<img src="${App.url(`/api/cargas/${b.carga}/pagina/1.png?ancho=160`)}" class="w-14 h-[72px] object-cover object-top border border-cg-20" loading="lazy" alt=""/>` : App.thumb(b.tipo, 'w-14 h-[72px]')}${b.conf ? `<span class="absolute -top-1.5 -right-1.5 mono text-[10px] font-bold px-1 ${b.conf >= 60 ? 'bg-wr text-cg-100' : 'bg-er text-white'}">${b.conf}%</span>` : ''}</button>
       <div class="flex-1 min-w-0"><div class="flex flex-wrap items-center gap-2 mb-1"><span class="font-semibold">${esc(b.doc)}</span><span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold ${m[1]}"><span class="ms text-[13px]">${m[2]}</span>${m[0]}</span></div>
         <a href="${e.id ? 'expediente.html?id=' + encodeURIComponent(e.id) : 'revision.html?carga=' + b.carga}" class="text-xs text-ib-60 hover:underline">${esc(e.nombre)} · <span class="mono">${esc(e.ci)}</span></a>${b.familiar ? `<span class="text-xs text-cg-60"> · ${esc(b.familiar)}</span>` : ''}<p class="text-sm text-cg-70 mt-1">${esc(b.detalle)}</p></div>
-      ${editar ? `<div class="flex gap-2 shrink-0">${b.carga ? `<a href="revision.html?carga=${b.carga}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">rule</span>${b.emp ? 'Revisar carga' : 'Identificar'}</a>` : `${b.motivo === 'desconocido' || b.motivo === 'fecha' ? '' : `<button data-ok="${b.id}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>Confirmar</button>`}
+      ${editar ? `<div class="flex gap-2 shrink-0">${b.carga ? `<a href="revision.html?carga=${b.carga}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">rule</span>${b.emp ? 'Revisar carga' : 'Identificar'}</a>` : b.motivo === 'sin_cedula' ? `<a href="expediente.html?id=${encodeURIComponent(b.emp)}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">badge</span>Agregar cédula</a>` : `${b.motivo === 'desconocido' || b.motivo === 'fecha' ? '' : `<button data-ok="${b.id}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>Confirmar</button>`}
         <button data-fix="${b.id}" class="h-9 px-4 ${b.motivo === 'desconocido' || b.motivo === 'fecha' ? 'bg-ib-60 hover:bg-ib-hover text-white' : 'bg-cg-10 hover:bg-cg-20'} text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">edit</span>${b.motivo === 'desconocido' ? 'Elegir tipo' : b.motivo === 'fecha' ? 'Confirmar fecha' : 'Corregir'}</button>`}</div>` : ''}</div>`; }).join('')
       || `<div class="bg-white py-20 text-center pop"><span class="ms fill text-ok text-[56px]">task_alt</span><div class="text-lg font-semibold mt-2">¡Todo al día!</div><div class="text-sm text-cg-60">No hay elementos pendientes de revisión.</div></div>`;
     App.animate($('list'));
@@ -52,6 +52,7 @@ App.ready(async D => {
     const v = ev.target.closest('[data-v]'); if (v) {
       const b = P.find(x => x.id === v.dataset.v), e = App.emp(b.emp);
       if (b.carga) { location.href = 'revision.html?carga=' + b.carga; return; }
+      if (b.motivo === 'sin_cedula') { location.href = 'expediente.html?id=' + encodeURIComponent(b.emp); return; }
       App.openDoc({ id: b.documento, tiene_archivo: b.tiene_archivo, tipo: b.tipo }, b.doc, e ? e.nombre : ''); return;
     }
     const ok = ev.target.closest('[data-ok]'); if (ok) {
