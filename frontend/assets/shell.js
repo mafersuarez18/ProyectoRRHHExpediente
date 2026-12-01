@@ -77,6 +77,49 @@
     const t = App.norm(texto), dig = String(texto).replace(/\D/g, '');
     return App.norm(q).split(/\s+/).filter(Boolean).every(w => t.includes(w) || (/\d/.test(w) && w.replace(/\D/g, '').length >= 3 && dig.includes(w.replace(/\D/g, ''))));
   };
+  /* ---------- ¿Ya está registrado? Parecidos por nombre, cédula o N° (para no registrar dos veces) ---------- */
+  const VACIAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
+  const palabras = n => App.norm(n).split(/[^a-zñ]+/).filter(p => p.length >= 2 && !VACIAS.has(p));
+  const distancia = (a, b) => { // Levenshtein (nombres cortos)
+    const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+    return d[b.length];
+  };
+  const igualPalabra = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a) || distancia(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1)));
+  const digitos = s => String(s || '').replace(/\D/g, '');
+  /** [{e, motivo, nota}] de empleados registrados que podrían ser la misma persona.
+   *  Mientras se escribe (por defecto) basta con un nombre o apellido, y la última palabra cuenta aunque esté a medias.
+   *  estricto = datos ya completos (p. ej. leídos de un documento): hacen falta dos palabras en común. */
+  App.similares = ({ nombre = '', cedula = '', id = '' } = {}, lista = D.empleados, { estricto = false } = {}) => {
+    const A = palabras(nombre), ci = digitos(cedula), num = App.norm(id).trim();
+    const ultima = estricto ? -1 : A.length - 1;
+    return lista.map(e => {
+      if (ci.length >= 6 && digitos(e.ci) === ci) return { e, nota: 100, motivo: 'misma cédula' };
+      if (num && App.norm(e.id) === num) return { e, nota: 99, motivo: 'mismo N° de empleado' };
+      const B = palabras(e.nombre);
+      if (!A.length || !B.length) return null;
+      const iguales = A.filter((a, k) => B.some(b => igualPalabra(a, b) || (k === ultima && a.length >= 3 && b.startsWith(a)))).length;
+      const nota = Math.round(iguales / Math.max(A.length, B.length) * 90);
+      const basta = estricto ? iguales >= 2 && iguales / Math.min(A.length, B.length) >= 0.5
+        : A.length === 1 ? iguales === 1 && A[0].length >= 3 : iguales >= 2 || iguales / A.length >= 0.5;
+      return basta ? { e, nota, motivo: iguales === Math.max(A.length, B.length) ? 'mismo nombre' : 'nombre parecido' } : null;
+    }).filter(Boolean).sort((x, y) => y.nota - x.nota || x.e.nombre.localeCompare(y.e.nombre)).slice(0, 5);
+  };
+  /** Aviso en vivo bajo un formulario de registro. accion = {texto, icono, alElegir(emp)} (opcional: si no, solo enlaza al expediente) */
+  App.avisoExistentes = (form, caja, accion = null) => {
+    const campo = n => form.querySelector(`[name="${n}"]`);
+    const pintar = () => {
+      const ms = App.similares({ nombre: (campo('nombre') || {}).value, cedula: (campo('cedula') || {}).value, id: (campo('id') || {}).value });
+      caja.innerHTML = ms.length ? `<div class="bg-wr-bg p-3 text-sm"><div class="font-semibold text-wr-tx flex items-center gap-1.5 mb-2"><span class="ms text-[18px]">group</span>¿Ya está registrado? ${ms.length === 1 ? 'Hay un empleado' : `Hay ${ms.length} empleados`} con datos parecidos</div>
+        <div class="space-y-1.5">${ms.map(({ e, motivo }) => `<div class="flex items-center gap-2 flex-wrap bg-white px-2.5 py-2"><div class="flex-1 min-w-[10rem]"><div class="font-medium text-sm">${App.esc(e.nombre)}</div><div class="text-[11px] text-cg-60"><span class="mono">${App.esc(e.ci || 'sin cédula')}</span> · <span class="mono">${App.esc(App.num ? App.num(e) : e.id)}</span> · ${motivo}</div></div>
+          <a href="expediente.html?id=${encodeURIComponent(e.id)}" target="_blank" rel="noopener" class="text-xs text-ib-60 hover:underline">Ver expediente</a>${accion ? `<button type="button" data-existente="${App.esc(e.id)}" class="h-8 px-3 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold inline-flex items-center gap-1"><span class="ms text-[15px]">${accion.icono || 'link'}</span>${accion.texto}</button>` : ''}</div>`).join('')}</div>
+        <p class="text-[11px] text-cg-70 mt-2">Si es la misma persona, no la registre otra vez${accion ? ': use el botón de arriba' : ''}.</p></div>` : '';
+    };
+    let t; form.addEventListener('input', () => { clearTimeout(t); t = setTimeout(pintar, 200); });
+    if (accion) caja.addEventListener('click', ev => { const b = ev.target.closest('[data-existente]'); if (b) { b.disabled = true; Promise.resolve(accion.alElegir(App.emp(b.dataset.existente))).finally(() => { b.disabled = false; }); } });
+    pintar();
+    return pintar;
+  };
   App.buscarEmp = (q, lista = D.empleados) => lista.filter(e => !q || App.coincide(`${e.nombre} ${e.ci} ${e.id} ${e.cargo} ${e.area}`, q));
   App.tipo = k => D.tiposDocumento.find(t => t.key === k);
   App.casado = e => /^(casad|concub)/i.test(e.civil) || !!e.conyuge;

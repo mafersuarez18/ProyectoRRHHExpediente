@@ -143,6 +143,7 @@ App.ready(async D => {
           <div class="bg-ib-10 text-ib-80 text-xs p-3 flex gap-2"><span class="ms text-[16px]">edit_note</span><span>Estos son los datos que el sistema leyó. Compárelos con las páginas de la derecha, <strong>corrija lo que esté mal</strong> y pulse <strong>Confirmar y registrar</strong>.</span></div>
           <form id="rf" class="space-y-4">
             ${f('nombre', 'Nombre completo *', p.nombre || (s.nombre !== 'Ilegible' ? s.nombre : ''), origen(impreso, impreso ? 'del listado impreso' : 'escrito a mano: verifíquelo'), 'required minlength="3" autocomplete="off"')}
+            <div id="rf-existe"></div>
             <div class="grid grid-cols-2 gap-4">
               ${f('cedula', 'Cédula', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), origen(false, 'a mano: verifíquela'), 'placeholder="Vacía si no se lee" autocomplete="off"')}
               ${f('id', 'N° de empleado', p.codigo || s.codigo, p.codigo ? origen(impreso, impreso ? 'del listado' : 'a mano') : '', 'placeholder="Vacío = provisional" autocomplete="off"')}
@@ -161,6 +162,12 @@ App.ready(async D => {
     const pdfBtn = ov.querySelector('#rf-pdf');
     if (pdfBtn) pdfBtn.onclick = () => App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/${s.id}/pdf`));
     setTimeout(() => { const i = ov.querySelector('#rf-nombre'); if (i) { i.focus(); i.select(); } }, 80);
+    // ¿Ya está registrado? En vez de registrarlo dos veces, se le asigna este documento
+    App.avisoExistentes(ov.querySelector('#rf'), ov.querySelector('#rf-existe'), { texto: 'Es este: asignarle el documento', icono: 'link', alElegir: async emp => {
+      try { await App.api(`${C.api}/${s.id}/asignar`, { body: { empleado_id: emp.id } }); } catch (err) { return; }
+      App.closeDrawer(); App.toast(C.ok, 'ok', `Asociado a ${emp.nombre} (ya estaba registrado)`);
+      await recargar();
+    } });
     ov.querySelector('#rf-ok').onclick = async () => {
       const fm = ov.querySelector('#rf'); if (!fm.reportValidity()) return;
       try {
@@ -179,12 +186,29 @@ App.ready(async D => {
       <div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead><tr class="bg-cg-10 text-[11px] uppercase h-9 text-left"><th class="px-2 w-8"><input type="checkbox" id="rt-all" checked/></th><th class="px-2">Pág.</th><th class="px-2">Nombre completo</th><th class="px-2 w-40">Cédula</th><th class="px-2 w-32">N° empleado</th></tr></thead>
       <tbody class="divide-y divide-cg-20">${lista.map(s => { const p = prop(s), falta = !p.nombre; return `<tr data-rt="${s.id}" class="${falta ? 'bg-wr-bg/40' : ''}">
         <td class="px-2"><input type="checkbox" data-chk ${falta ? '' : 'checked'}/></td><td class="px-2"><button data-ver="${s.id}" class="text-ib-60 hover:underline mono text-xs whitespace-nowrap">${esc(s.pag.split('·').pop().trim())}</button></td>
-        <td class="px-2 py-1.5"><input data-k="nombre" value="${esc(p.nombre || '')}" class="w-full h-8 px-2 bg-cg-10 text-sm"/></td>
+        <td class="px-2 py-1.5"><input data-k="nombre" value="${esc(p.nombre || '')}" class="w-full h-8 px-2 bg-cg-10 text-sm"/><div data-dup></div></td>
         <td class="px-2"><input data-k="cedula" value="${esc(p.cedula || '')}" placeholder="Falta (se pedirá luego)" title="Puede registrarlo sin cédula: el sistema le recordará completarla" class="w-full h-8 px-2 bg-cg-10 mono text-xs ${p.cedula ? '' : 'ring-1 ring-wr'}"/></td>
         <td class="px-2"><input data-k="id" value="${esc(p.codigo || '')}" class="w-full h-8 px-2 bg-cg-10 mono text-xs"/></td></tr>`; }).join('')}</tbody></table></div>
       <div id="rt-res" class="mt-4"></div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rt-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar seleccionados</button>`, 'max-w-4xl');
-    ov.querySelector('#rt-all').onchange = ev => ov.querySelectorAll('[data-chk]').forEach(c => c.checked = ev.target.checked);
+    // ¿Alguno ya está registrado? Se avisa en su fila, se desmarca y se puede asignar al existente
+    const revisarFila = (tr, inicial = false) => {
+      const v = k => (tr.querySelector(`[data-k="${k}"]`) || {}).value || '';
+      const m = App.similares({ nombre: v('nombre'), cedula: v('cedula'), id: v('id') }, undefined, { estricto: inicial })[0];
+      tr.querySelector('[data-dup]').innerHTML = m ? `<div class="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-wr-tx"><span class="ms text-[14px]">group</span>¿Ya registrado? <a href="expediente.html?id=${encodeURIComponent(m.e.id)}" target="_blank" rel="noopener" class="font-semibold underline">${esc(m.e.nombre)}</a> <span class="mono">${esc(m.e.ci || 'sin cédula')}</span> (${m.motivo})<button type="button" data-asig="${esc(m.e.id)}" class="h-6 px-2 bg-ib-60 text-white font-semibold">Asignar a este</button></div>` : '';
+      if (m && inicial) tr.querySelector('[data-chk]').checked = false;
+    };
+    ov.querySelectorAll('[data-rt]').forEach(tr => revisarFila(tr, true));
+    ov.addEventListener('input', ev => { const tr = ev.target.closest('[data-rt]'); if (tr && ev.target.dataset.k) revisarFila(tr); });
+    ov.addEventListener('click', async ev => {
+      const b = ev.target.closest('[data-asig]'); if (!b) return;
+      const tr = b.closest('[data-rt]'), emp = App.emp(b.dataset.asig); b.disabled = true;
+      try { await App.api(`${C.api}/${tr.dataset.rt}/asignar`, { body: { empleado_id: emp.id } }); } catch (err) { b.disabled = false; return; }
+      tr.classList.add('bg-ok-bg'); tr.querySelector('[data-chk]').checked = false; tr.querySelector('[data-chk]').disabled = true;
+      tr.querySelector('[data-dup]').innerHTML = `<div class="mt-1 text-[11px] text-ok-tx">Asignado a ${esc(emp.nombre)}</div>`;
+      recargar();
+    });
+    ov.querySelector('#rt-all').onchange = ev => ov.querySelectorAll('[data-chk]:not(:disabled)').forEach(c => c.checked = ev.target.checked);
     ov.addEventListener('click', ev => { const v = ev.target.closest('[data-ver]'); if (v) { const s = sin.find(x => x.id === +v.dataset.ver); App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/${s.id}/pdf`)); } });
     ov.querySelector('#rt-ok').onclick = async () => {
       const filas = [...ov.querySelectorAll('[data-rt]')].filter(tr => tr.querySelector('[data-chk]').checked);

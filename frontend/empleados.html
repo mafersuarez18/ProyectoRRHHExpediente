@@ -50,12 +50,12 @@
     </div>
     <div class="flex items-center justify-between px-4 py-3 bg-cg-10 text-xs text-cg-70">
       <span id="count"></span>
-      <div class="flex items-center gap-1 mono"><button class="w-8 h-8 bg-white text-cg-50" disabled><span class="ms text-[18px]">chevron_left</span></button><button class="w-8 h-8 bg-ib-60 text-white">1</button><button class="w-8 h-8 bg-white hover:bg-cg-20">2</button><button class="w-8 h-8 bg-white hover:bg-cg-20">3</button><span class="px-1">…</span><button class="w-8 h-8 bg-white hover:bg-cg-20">21</button><button class="w-8 h-8 bg-white hover:bg-cg-20"><span class="ms text-[18px]">chevron_right</span></button></div>
+      <div id="pager" class="flex items-center gap-1 mono"></div>
     </div>
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=5"></script>
+<script src="assets/shell.js?v=7"></script>
 <script>
 App.ready(async D => {
   const tb = document.getElementById('tb');
@@ -81,6 +81,17 @@ App.ready(async D => {
       <td class="px-4 py-3 text-right"><a href="expediente.html?id=${id}" class="inline-flex items-center gap-1 h-8 px-3 bg-cg-10 group-hover:bg-ib-60 group-hover:text-white text-xs font-medium transition-colors">Expediente<span class="ms text-[15px]">arrow_forward</span></a></td></tr>`;
   };
 
+  const POR_PAGINA = 25;
+  let pagina = 1;
+  /** Botones de página: solo las que existen (1 … actual-1, actual, actual+1 … última) */
+  const paginador = total => {
+    if (total <= 1) return '';
+    const nums = [...new Set([1, pagina - 1, pagina, pagina + 1, total])].filter(n => n >= 1 && n <= total).sort((a, b) => a - b);
+    const b = (n, txt, act = false, dis = false) => `<button ${dis ? 'disabled' : `data-pag="${n}"`} class="w-8 h-8 ${act ? 'bg-ib-60 text-white' : dis ? 'bg-white text-cg-50' : 'bg-white hover:bg-cg-20'}">${txt}</button>`;
+    let html = b(pagina - 1, '<span class="ms text-[18px]">chevron_left</span>', false, pagina === 1), prev = 0;
+    for (const n of nums) { if (n - prev > 1) html += '<span class="px-1">…</span>'; html += b(n, n, n === pagina); prev = n; }
+    return html + b(pagina + 1, '<span class="ms text-[18px]">chevron_right</span>', false, pagina === total);
+  };
   const render = () => {
     const q = $('q').value.trim().toLowerCase(), fe = $('f-estado').value, fc = $('f-comp').value, fv = $('f-civil').value, fh = $('f-hijos').value;
     const list = D.empleados.filter(e => {
@@ -98,13 +109,20 @@ App.ready(async D => {
       if (fh === 'pronto' && !ks.includes('pronto')) return false;
       return true;
     });
-    tb.innerHTML = list.map(row).join('') || `<tr><td colspan="8" class="py-16 text-center text-cg-60"><span class="ms text-[40px] block mb-2">person_search</span>${D.empleados.length ? 'No hay empleados que coincidan con la búsqueda.' : 'Todavía no hay empleados. Impórtelos desde Excel o regístrelos.'}</td></tr>`;
-    $('count').innerHTML = `Mostrando <strong>${list.length}</strong> de <strong>${D.empleados.length}</strong> empleados`;
+    const total = Math.max(1, Math.ceil(list.length / POR_PAGINA));
+    pagina = Math.min(pagina, total);
+    const desde = (pagina - 1) * POR_PAGINA, vista = list.slice(desde, desde + POR_PAGINA);
+    $('pager').innerHTML = paginador(total);
+    tb.innerHTML = vista.map(row).join('') || `<tr><td colspan="8" class="py-16 text-center text-cg-60"><span class="ms text-[40px] block mb-2">person_search</span>${D.empleados.length ? 'No hay empleados que coincidan con la búsqueda.' : 'Todavía no hay empleados. Impórtelos desde Excel o regístrelos.'}</td></tr>`;
+    $('count').innerHTML = list.length > POR_PAGINA
+      ? `Mostrando <strong>${desde + 1}–${desde + vista.length}</strong> de <strong>${list.length}</strong>${list.length < D.empleados.length ? ` (filtrados de ${D.empleados.length})` : ''} empleados`
+      : `Mostrando <strong>${list.length}</strong> de <strong>${D.empleados.length}</strong> empleados`;
     App.animate(tb);
   };
 
   render();
-  ['q', 'f-estado', 'f-comp', 'f-civil', 'f-hijos'].forEach(id => $(id).addEventListener('input', render));
+  ['q', 'f-estado', 'f-comp', 'f-civil', 'f-hijos'].forEach(id => $(id).addEventListener('input', () => { pagina = 1; render(); }));
+  $('pager').addEventListener('click', ev => { const b = ev.target.closest('[data-pag]'); if (b) { pagina = +b.dataset.pag; render(); $('pager').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   tb.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) location.href = 'expediente.html?id=' + encodeURIComponent(tr.dataset.id); });
 
   $('btn-exp').onclick = () => App.download('/api/empleados/exportar.xlsx', 'empleados.xlsx');
@@ -141,12 +159,13 @@ App.ready(async D => {
 
   $('btn-new').onclick = () => {
     const f = (n, l, ph, t = 'text', req = false) => `<div><label class="block text-xs text-cg-70 mb-1">${l}${req ? ' *' : ''}</label><input name="${n}" type="${t}" ${req ? 'required' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="${ph}"/></div>`;
-    const ov = App.drawer('Registrar empleado', `<form id="nf" class="grid grid-cols-2 gap-4">
-      <div class="col-span-2">${f('nombre', 'Nombre completo', 'Ej. Ana María López Pérez', 'text', true)}</div>${f('cedula', 'Cédula', 'V-00.000.000', 'text', true)}${f('id', 'N° de empleado (opcional)', 'IBM-0000')}
+    const ov = App.drawer('Registrar empleado', `<form id="nf" autocomplete="off" class="grid grid-cols-2 gap-4">
+      <div class="col-span-2">${f('nombre', 'Nombre completo', 'Ej. Ana María López Pérez', 'text', true)}<div id="nf-existe" class="mt-2"></div></div>${f('cedula', 'Cédula', 'V-00.000.000', 'text', true)}${f('id', 'N° de empleado (opcional)', 'IBM-0000')}
       ${f('cargo', 'Cargo (opcional)', 'Ej. Consultor')}${f('area', 'Área (opcional)', 'Ej. IBM Consulting')}${f('fecha_ingreso', 'Fecha de ingreso (opcional)', '', 'date')}
       <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"><option>Soltero(a)</option><option>Casado(a)</option><option>Concubino(a)</option><option>Divorciado(a)</option><option>Viudo(a)</option></select></div></form>
       <div class="mt-5 bg-ib-10 p-3 text-xs text-ib-80 flex gap-2"><span class="ms text-[18px]">info</span>Los hijos y el cónyuge se registran automáticamente al cargar sus partidas y el acta de matrimonio (o a mano desde la pestaña Familia).</div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="new-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar y adjuntar documentos</button>`);
+    App.avisoExistentes(ov.querySelector('#nf'), ov.querySelector('#nf-existe'));  // ¿ya está registrado?
     ov.querySelector('#new-ok').onclick = async () => {
       const fm = ov.querySelector('#nf');
       if (!fm.reportValidity()) return;

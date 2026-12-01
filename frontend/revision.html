@@ -42,7 +42,7 @@
   </div>
 </div></main>
 
-<script src="assets/shell.js?v=5"></script>
+<script src="assets/shell.js?v=7"></script>
 <script>
 App.ready(async D => {
   document.body.insertAdjacentHTML('beforeend', `<datalist id="tipos-bono">${D.tiposBono.map(t => `<option value="${App.esc(t)}">`).join('')}</datalist>`);
@@ -73,7 +73,7 @@ App.ready(async D => {
         : `<div class="bg-ib-10 text-ib-80 p-4 text-sm flex gap-2 anim"><span class="ms">person_add</span><span><strong>No corresponde a ningún empleado registrado.</strong> Revisa los datos que se leyeron de los PDF, completa los marcados con * y regístralo. Los demás se pueden agregar después.</span></div>`}
       ${par.length ? `<div class="bg-white p-5 anim border-t-[3px] border-wr"><h2 class="font-semibold flex items-center gap-2 mb-1"><span class="ms text-wr-tx">group</span>Se parece a</h2><p class="text-sm text-cg-70 mb-3">El nombre o el N° de empleado coincide. Verifica que no sea la misma persona.</p><div class="space-y-2">${par.map(x => tarjeta(x, 'Es esta persona')).join('')}</div></div>` : ''}
       ${editar ? `<details class="bg-white anim" ${ex ? '' : 'open'}><summary class="px-5 py-4 font-semibold cursor-pointer">Registrar empleado nuevo</summary><div class="px-5 pb-5">
-        <form id="idf" class="grid sm:grid-cols-2 gap-4">${inp('nombre', 'Nombre completo *', p.nombre, 'ancho required minlength="3"')}
+        <form id="idf" autocomplete="off" class="grid sm:grid-cols-2 gap-4">${inp('nombre', 'Nombre completo *', p.nombre, 'ancho required minlength="3"')}<div id="id-existe" class="sm:col-span-2"></div>
         ${inp('cedula', 'Cédula *', p.cedula, 'required minlength="5" placeholder="Ej. 12345678 (se guarda como V-12.345.678)" list="idc"')}<datalist id="idc">${p.otras_cedulas.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
         ${inp('id', 'N° de empleado (opcional)', p.id, 'maxlength="20" placeholder="IBM-0000"')}${inp('cargo', 'Cargo (opcional)', p.cargo)}${inp('area', 'Área (opcional)', p.area)}${inp('fecha_ingreso', 'Fecha de ingreso (opcional)', p.fecha_ingreso, 'type="date"')}
         <div><label class="block text-xs text-cg-70 mb-1">Estado civil</label><select name="estado_civil" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-cg-30 text-sm">${civiles.map(c => `<option ${c === p.estado_civil ? 'selected' : ''}>${c}</option>`).join('')}</select></div></form>
@@ -92,6 +92,7 @@ App.ready(async D => {
       App.toast(body.nuevo ? 'Empleado registrado' : 'Carga asociada', 'ok', 'Ahora revisa la clasificación de los documentos.');
       setTimeout(() => location.reload(), 600);
     };
+    if ($('idf')) App.avisoExistentes($('idf'), $('id-existe'), { texto: 'Es este: usar su expediente', icono: 'how_to_reg', alElegir: emp => enviar({ empleado_id: emp.id }) });
     const lista = q => { if ($('id-l')) $('id-l').innerHTML = q ? App.buscarEmp(q).slice(0, 8).map(x => tarjeta(x, 'Elegir')).join('') || '<p class="text-sm text-cg-60">Sin resultados.</p>' : ''; };
     if ($('id-q')) $('id-q').oninput = ev => lista(ev.target.value);
     document.addEventListener('click', ev => {
