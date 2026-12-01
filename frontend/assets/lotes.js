@@ -131,18 +131,36 @@ App.ready(async D => {
   const prop = s => s.propuesta || {};
   const recargar = async () => { await App.reload(); await cargarDatos(); kpis(); show('sin'); };
 
-  /** Formulario de registro con los datos leídos (se pueden corregir antes de guardar) */
+  /** Formulario de registro con los datos leídos: se revisan y corrigen al lado de las páginas, y luego se confirma */
   const registrar = s => {
-    const p = prop(s), f = (n, l, v, extra = '') => `<div><label class="block text-xs text-cg-70 mb-1">${l}</label><input name="${n}" value="${esc(v || '')}" ${extra} class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm"/></div>`;
-    const ov = App.drawer('Registrar empleado y asociar el documento', `
-      <div class="bg-cg-90 mb-4" style="height:360px">${s.tiene_archivo ? `<iframe src="${App.url(`${C.api}/lotes/${s.lote_id}/pdf`)}#page=${s.pagina}" class="w-full h-full bg-white"></iframe>` : ''}</div>
-      <div class="bg-ib-10 text-ib-80 text-xs p-3 mb-4 flex gap-2"><span class="ms text-[16px]">edit_note</span><span>Datos leídos de la hoja${p.fuente === 'listado impreso' ? ' (nombre y N° confirmados con el listado impreso)' : ', algunos escritos a mano'}. Compárelos con el documento y corrija lo que haga falta.</span></div>
-      <form id="rf" class="grid grid-cols-2 gap-4"><div class="col-span-2">${f('nombre', 'Nombre completo *', p.nombre || (s.nombre !== 'Ilegible' ? s.nombre : ''), 'required minlength="3"')}</div>
-        ${f('cedula', 'Cédula', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), 'minlength="5" placeholder="Vacía si no se lee"')}${f('id', 'N° de empleado', p.codigo || s.codigo, 'placeholder="Vacío = provisional"')}
-        ${f('cargo', 'Cargo', '')}${f('area', 'Área', '')}</form>
-      <p class="text-[11px] text-cg-60 mt-2 flex gap-1"><span class="ms text-[14px]">info</span>Si la cédula no se lee o no aparece en el documento, déjela vacía: el empleado se registra igual y el sistema le recordará completarla (bandeja de revisión y su expediente).</p>
-      ${p.correo ? `<p class="text-[11px] text-cg-60 mt-3">Correo leído: <span class="mono">${esc(p.correo)}</span></p>` : ''}`,
-      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar y asociar</button>`);
+    const p = prop(s), impreso = p.fuente === 'listado impreso';
+    const origen = (ok, txt) => `<span class="inline-flex items-center gap-1 text-[11px] ${ok ? 'text-ok-tx' : 'text-wr-tx'}"><span class="ms text-[13px]">${ok ? 'verified' : 'draw'}</span>${txt}</span>`;
+    const f = (n, l, v, nota = '', extra = '') => `<div><div class="flex items-center justify-between gap-2 mb-1"><label for="rf-${n}" class="text-xs text-cg-70">${l}</label>${nota}</div><input id="rf-${n}" name="${n}" value="${esc(v || '')}" ${extra} class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm focus:bg-white"/></div>`;
+    const pags = []; for (let n = s.pagina; n <= (s.pagina_fin || s.pagina); n++) pags.push(n);
+    const ov = App.drawer('Revisar datos y registrar al empleado', `
+      <div class="grid md:grid-cols-2 gap-5">
+        <div class="space-y-4 md:sticky md:top-0 self-start">
+          <div class="bg-ib-10 text-ib-80 text-xs p-3 flex gap-2"><span class="ms text-[16px]">edit_note</span><span>Estos son los datos que el sistema leyó. Compárelos con las páginas de la derecha, <strong>corrija lo que esté mal</strong> y pulse <strong>Confirmar y registrar</strong>.</span></div>
+          <form id="rf" class="space-y-4">
+            ${f('nombre', 'Nombre completo *', p.nombre || (s.nombre !== 'Ilegible' ? s.nombre : ''), origen(impreso, impreso ? 'del listado impreso' : 'escrito a mano: verifíquelo'), 'required minlength="3" autocomplete="off"')}
+            <div class="grid grid-cols-2 gap-4">
+              ${f('cedula', 'Cédula', p.cedula || (s.ci !== 'Ilegible' ? s.ci : ''), origen(false, 'a mano: verifíquela'), 'placeholder="Vacía si no se lee" autocomplete="off"')}
+              ${f('id', 'N° de empleado', p.codigo || s.codigo, p.codigo ? origen(impreso, impreso ? 'del listado' : 'a mano') : '', 'placeholder="Vacío = provisional" autocomplete="off"')}
+            </div>
+            <div class="grid grid-cols-2 gap-4">${f('cargo', 'Cargo', '')}${f('area', 'Área', '')}</div>
+          </form>
+          <p class="text-[11px] text-cg-60 flex gap-1"><span class="ms text-[14px]">info</span>Si la cédula no se lee o no aparece, déjela vacía: se registra igual y el sistema le recordará completarla.</p>
+          ${p.correo ? `<p class="text-[11px] text-cg-60">Correo leído: <span class="mono">${esc(p.correo)}</span></p>` : ''}
+        </div>
+        <div class="space-y-3">
+          <div class="text-xs text-cg-70 flex items-center justify-between"><span>${esc(s.paginas || s.pag)} del documento</span>${s.tiene_archivo ? '<button id="rf-pdf" class="text-ib-60 hover:underline">Abrir el PDF completo</button>' : ''}</div>
+          ${s.tiene_archivo ? pags.map(n => `<img src="${App.url(`${C.api}/lotes/${s.lote_id}/pagina/${n}.png`)}" alt="Página ${n}" class="w-full bg-white border border-cg-20" loading="lazy"/>`).join('') : '<div class="bg-cg-10 p-6 text-sm text-cg-60 text-center">Sin archivo</div>'}
+        </div>
+      </div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm font-semibold inline-flex items-center gap-2"><span class="ms text-[18px]">how_to_reg</span>Confirmar y registrar</button>`, 'max-w-5xl');
+    const pdfBtn = ov.querySelector('#rf-pdf');
+    if (pdfBtn) pdfBtn.onclick = () => App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}`);
+    setTimeout(() => { const i = ov.querySelector('#rf-nombre'); if (i) { i.focus(); i.select(); } }, 80);
     ov.querySelector('#rf-ok').onclick = async () => {
       const fm = ov.querySelector('#rf'); if (!fm.reportValidity()) return;
       try {

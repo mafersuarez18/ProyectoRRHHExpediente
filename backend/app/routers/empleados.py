@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -63,19 +64,20 @@ def listar(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     return [empleado_dict(e, tipos) for e in db.query(Empleado).order_by(Empleado.nombre)]
 
 
+CEDULA_VALIDA = re.compile(r"^[VE]-\d{1,3}(\.\d{3}){1,2}$")
+
+
 def _cedula(valor: str | None) -> str | None:
-    """Formato V-12.345.678 (acepta solo los dígitos). None si está vacía."""
+    """Se escribe de cualquier forma (10156639, 10.156.639, v-10156639…) y se guarda como V-10.156.639. None si está vacía."""
     v = formato_cedula(valor or "")
-    if v.isdigit() and 6 <= len(v) <= 9:
-        v = formato_cedula("V-" + v)
+    if v and not CEDULA_VALIDA.match(v):
+        raise HTTPException(400, f"«{valor}» no parece una cédula: escriba solo los números (6 a 9 dígitos), con o sin V- / E-")
     return v or None
 
 
 def crear_empleado(db: Session, body: EmpleadoIn, usuario: str) -> Empleado:
     """Agrega el empleado (sin confirmar la transacción)."""
     ci = _cedula(body.cedula)
-    if ci and len(ci) < 5:
-        raise HTTPException(400, "La cédula está incompleta")
     num = body.id.strip() or (provisional(ci) if ci else provisional_sin_cedula(db))
     if body.id.strip() and db.get(Empleado, num):
         raise HTTPException(409, "Ya existe un empleado con ese número")
@@ -163,8 +165,6 @@ def actualizar(emp_id: str, body: EmpleadoPatch, db: Session = Depends(get_db), 
         registrar(db, u.usuario, "empleado", f"Cambió el N° de empleado: {viejo} → {nuevo}", nuevo)
     if "cedula" in cambios:
         ci = _cedula(cambios["cedula"])
-        if ci and len(ci) < 5:
-            raise HTTPException(400, "La cédula está incompleta")
         otro = ci and db.query(Empleado).filter(Empleado.cedula == ci, Empleado.id != e.id).first()
         if otro:
             raise HTTPException(409, f"Ya existe un empleado con esa cédula: {otro.nombre} ({otro.id})")
@@ -175,6 +175,9 @@ def actualizar(emp_id: str, body: EmpleadoPatch, db: Session = Depends(get_db), 
         from .bonos import asignar_relacionados
         db.flush()
         n = asignar_relacionados(db, e)
+        from ..services.bonos import unir_contiguos
+        db.flush()
+        unir_contiguos(db, e.id)
         if n:
             registrar(db, u.usuario, "empleado", f"Se asociaron {n} bono(s)/acción(es) por su cédula", e.id)
     registrar(db, u.usuario, "empleado", f"Actualizó datos de {e.nombre}", e.id)
@@ -225,13 +228,18 @@ def expediente_zip(emp_id: str, db: Session = Depends(get_db), u: Usuario = Depe
     return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{e.id}_expediente.zip"'})
 
 
+def paginas_txt(b) -> str:
+    fin = b.pagina_fin or b.pagina
+    return f"págs. {b.pagina}–{fin}" if fin > b.pagina else f"pág. {b.pagina}"
+
+
 @router.get("/{emp_id}/bonos")
 def bonos(emp_id: str, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     _emp(db, emp_id)
     q = db.query(Bono).filter(Bono.empleado_id == emp_id).order_by(Bono.anio, Bono.fecha, Bono.id)
     return [{"id": b.id, "anio": b.anio, "tipo": b.tipo, "fecha": b.fecha.isoformat() if b.fecha else None,
-             "pag": f"{b.lote.nombre_archivo} · pág. {b.pagina}" if b.lote else f"pág. {b.pagina}",
-             "lote_id": b.lote_id, "pagina": b.pagina, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
+             "pag": paginas_txt(b) + (f" de {b.lote.nombre_archivo}" if b.lote else ""),
+             "lote_id": b.lote_id, "pagina": b.pagina, "pagina_fin": b.pagina_fin, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
 
 
 @router.get("/{emp_id}/acciones")
@@ -239,8 +247,8 @@ def acciones(emp_id: str, db: Session = Depends(get_db), _: Usuario = Depends(us
     _emp(db, emp_id)
     q = db.query(Accion).filter(Accion.empleado_id == emp_id).order_by(Accion.anio, Accion.fecha, Accion.id)
     return [{"id": b.id, "anio": b.anio, "tipo": b.tipo, "fecha": b.fecha.isoformat() if b.fecha else None,
-             "pag": f"{b.lote.nombre_archivo} · pág. {b.pagina}" if b.lote else f"pág. {b.pagina}",
-             "lote_id": b.lote_id, "pagina": b.pagina, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
+             "pag": paginas_txt(b) + (f" de {b.lote.nombre_archivo}" if b.lote else ""),
+             "lote_id": b.lote_id, "pagina": b.pagina, "pagina_fin": b.pagina_fin, "tiene_archivo": bool(b.lote and b.lote.archivo)} for b in q]
 
 
 class Solicitud(BaseModel):
@@ -261,7 +269,7 @@ def agregar_familiar(emp_id: str, body: FamiliarIn, db: Session = Depends(get_db
     e = _emp(db, emp_id)
     if body.parentesco == "conyuge" and any(f.parentesco == "conyuge" for f in e.familiares):
         raise HTTPException(409, "El empleado ya tiene un cónyuge registrado")
-    f = Familiar(empleado_id=e.id, **body.model_dump())
+    f = Familiar(empleado_id=e.id, **{**body.model_dump(), "cedula": formato_cedula(body.cedula)})
     db.add(f)
     registrar(db, u.usuario, "empleado", f"Agregó {body.parentesco}: {body.nombre}", e.id)
     db.commit()
@@ -273,7 +281,7 @@ def editar_familiar(emp_id: str, fam_id: int, body: FamiliarIn, db: Session = De
     f = db.get(Familiar, fam_id)
     if not f or f.empleado_id != emp_id:
         raise HTTPException(404, "Familiar no encontrado")
-    for k, v in body.model_dump().items():
+    for k, v in {**body.model_dump(), "cedula": formato_cedula(body.cedula)}.items():
         setattr(f, k, v)
     registrar(db, u.usuario, "empleado", f"Editó datos de {f.nombre}", emp_id)
     db.commit()

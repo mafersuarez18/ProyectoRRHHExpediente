@@ -100,7 +100,15 @@ def formato_cedula(valor: str) -> str:
     """'v12345678' → 'V-12.345.678'. Si no parece una cédula, la devuelve igual (en mayúsculas)."""
     v = (valor or "").strip().upper()
     m = RE_CEDULA.fullmatch(v)
-    return _fmt_cedula(m) if m else v
+    if m:
+        return _fmt_cedula(m)
+    # Escrita de cualquier forma: "10156639", "10.156.639", "v 10 156 639", "C.I. V-10156639", "e-81234567"…
+    suelta = re.sub(r"^(C\.?\s*I\.?|CI|C[EÉ]DULA)\s*(DE\s+IDENTIDAD)?\s*(N[º°O.]*)?\s*[:#]?\s*", "", v)
+    suelta = re.sub(r"[\s.,\-_/]", "", suelta)
+    m = re.fullmatch(r"([VE]?)0*(\d{6,9})", suelta)
+    if not m:
+        return v
+    return f"{m.group(1) or 'V'}-{int(m.group(2)):,}".replace(",", ".")  # sin letra = venezolano (V)
 
 
 def cedulas(texto: str) -> list[str]:

@@ -128,6 +128,32 @@ def _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas: set[int
                         datos={"propuesta": ident, "clases": per["clases"], "nuevo": not seguro and not sugerido}))
 
 
+def unir_contiguos(db, empleado_id: str | None = None) -> int:
+    """Une los registros (bonos y acciones) de una misma persona que son del mismo lote, tipo y fecha y cuyas
+    páginas van seguidas (p. ej. carta en 3–5 y formulario en 6 → un solo registro 3–6). Devuelve cuántos se unieron."""
+    from ..models import Accion, Bono
+    unidos = 0
+    for Registro in (Bono, Accion):
+        q = db.query(Registro).filter(Registro.empleado_id.isnot(None), Registro.lote_id.isnot(None))
+        if empleado_id:
+            q = q.filter(Registro.empleado_id == empleado_id)
+        previo = None
+        for r in q.order_by(Registro.empleado_id, Registro.lote_id, Registro.tipo, Registro.pagina).all():
+            mismo = previo is not None and (previo.empleado_id, previo.lote_id, previo.tipo, previo.fecha) == (r.empleado_id, r.lote_id, r.tipo, r.fecha)
+            if mismo and r.pagina <= (previo.pagina_fin or previo.pagina) + 1:
+                previo.pagina_fin = max(previo.pagina_fin or previo.pagina, r.pagina_fin or r.pagina)
+                datos = dict(previo.datos or {})
+                datos["clases"] = (datos.get("clases") or []) + ((r.datos or {}).get("clases") or [])
+                previo.datos = datos
+                db.delete(r)
+                unidos += 1
+            else:
+                previo = r
+    if unidos:
+        db.flush()
+    return unidos
+
+
 def procesar_lote(lote_id: int, clase: str = "bono") -> None:
     Lote, Registro = (LoteAccion, Accion) if clase == "accion" else (LoteBono, Bono)
     db = SessionLocal()
@@ -147,6 +173,7 @@ def procesar_lote(lote_id: int, clase: str = "bono") -> None:
 
         if pdf.ocr_disponible() and _escaneado(ruta):
             _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas)
+            unir_contiguos(db)
             lote.estado = "listo"
             db.commit()
             return
@@ -166,6 +193,8 @@ def procesar_lote(lote_id: int, clase: str = "bono") -> None:
                                 nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100))
             else:
                 db.add(Registro(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, **sugerir(p["texto"], empleados)))
+        db.flush()
+        unir_contiguos(db)
         lote.estado = "listo"
         db.commit()
     except Exception as exc:  # noqa: BLE001

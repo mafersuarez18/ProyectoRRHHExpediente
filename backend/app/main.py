@@ -70,6 +70,11 @@ async def _vida(_: FastAPI):
         for cambio in actualizar_catalogo(db):
             logging.getLogger("rrhh.catalogo").info(cambio)
     _reanudar_interrumpidas()
+    with SessionLocal() as db:  # hojas seguidas de una misma persona que quedaron como registros separados
+        from .services.bonos import unir_contiguos
+        if n := unir_contiguos(db):
+            logging.getLogger("rrhh").info("Se unieron %d registro(s) de bonos/acciones con páginas seguidas", n)
+        db.commit()
     yield
 
 

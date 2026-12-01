@@ -198,7 +198,7 @@ App.ready(async D => {
     const conyuge = tipo === 'conyuge';
     const ov = App.drawer(`${f ? 'Editar' : 'Agregar'} ${conyuge ? 'cónyuge' : 'hijo(a)'}`, `<form id="ff" class="space-y-4">
       <div><label class="block text-xs text-cg-70 mb-1">Nombre completo *</label><input name="nombre" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(f ? f.nombre : '')}"/></div>
-      <div><label class="block text-xs text-cg-70 mb-1">Cédula</label><input name="cedula" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" placeholder="V-00.000.000" value="${esc(f ? f.ci : '')}"/></div>
+      <div><label class="block text-xs text-cg-70 mb-1">Cédula</label><input name="cedula" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" placeholder="Ej. 12345678 (se guarda como V-12.345.678)" value="${esc(f ? f.ci : '')}"/></div>
       ${conyuge ? '' : `<div><label class="block text-xs text-cg-70 mb-1">Fecha de nacimiento</label><input name="fecha_nacimiento" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${f && f.nac ? f.nac : ''}"/></div>`}</form>`,
       `${f ? '<button id="ff-del" class="h-10 px-4 bg-white text-er-tx hover:bg-er-bg text-sm mr-auto">Eliminar</button>' : ''}<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="ff-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
     ov.querySelector('#ff-ok').onclick = async () => {
@@ -295,7 +295,7 @@ App.ready(async D => {
       const acc = db.dataset.clase === 'accion'; App.api(`/api/${acc ? 'acciones' : 'bonos'}/${db.dataset.delBono}`, { method: 'DELETE' }).then(() => { App.toast(acc ? 'Documento quitado' : 'Bono quitado', 'info'); tab = acc ? 'acciones' : 'bonos'; refrescar(); }).catch(() => {}); return;
     }
     const ab = ev.target.closest('[data-add-bono]'); if (ab) { const acc = ab.dataset.addBono === 'accion'; App.bonoIndividual(e.id, () => { tab = acc ? 'acciones' : 'bonos'; refrescar(); }, ab.dataset.addBono); return; }
-    const b = ev.target.closest('[data-bono]'); if (b) { const acc = b.dataset.clase === 'accion', x = (acc ? acciones : bonos).find(y => y.id === +b.dataset.bono); App.openDoc(null, `${x.tipo} ${x.anio}`, x.pag, x.tiene_archivo ? App.url(`/api/${acc ? 'acciones' : 'bonos'}/lotes/${x.lote_id}/pdf`) + `#page=${x.pagina}` : null); return; }
+    const b = ev.target.closest('[data-bono]'); if (b) { const acc = b.dataset.clase === 'accion', x = (acc ? acciones : bonos).find(y => y.id === +b.dataset.bono); App.openDoc(null, `${x.tipo} ${x.anio}`, x.pag, x.tiene_archivo ? App.url(`/api/${acc ? 'acciones' : 'bonos'}/${x.id}/pdf`) : null); return; }
     const f = ev.target.closest('[data-fam]'); if (f) { const id2 = +f.dataset.fam; familiar(e.conyuge && e.conyuge.id === id2 ? 'conyuge' : 'hijo', e.conyuge && e.conyuge.id === id2 ? e.conyuge : e.hijos.find(h => h.id === id2)); return; }
     const a = ev.target.closest('[data-add]'); if (a) familiar(a.dataset.add);
   });

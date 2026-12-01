@@ -13,7 +13,7 @@ from ..models import Accion, Ajuste, AnioAccion, AnioBono, Bono, Empleado, LoteA
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import pdf
 from ..services import hojas
-from ..services.bonos import procesar_lote
+from ..services.bonos import procesar_lote, unir_contiguos
 from ..services.clasificador import formato_cedula
 from .empleados import EmpleadoIn, crear_empleado
 
@@ -47,6 +47,15 @@ class Asignacion(BaseModel):
 
 class Seleccion(BaseModel):
     ids: list[int] = []  # vacío = todos los nuevos
+
+
+def propuesta(b) -> dict | None:
+    """Datos leídos para registrar al empleado, con el nombre limpio (p. ej. sin una "Y" suelta al principio)."""
+    from ..services import manuscrito
+    p = (b.datos or {}).get("propuesta")
+    if p and p.get("nombre"):
+        p = {**p, "nombre": manuscrito.nombre(p["nombre"])}
+    return p
 
 
 def paginas_txt(b) -> str:
@@ -123,12 +132,12 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
     @router.get("/sin-asignar")
     def sin_asignar(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
         q = db.query(Registro).filter(Registro.empleado_id.is_(None)).order_by(Registro.anio, Registro.id)
-        return [{"id": b.id, "anio": b.anio, "nombre": b.nombre_leido, "ci": b.cedula_leida, "tipo": b.tipo,
+        return [{"id": b.id, "anio": b.anio, "nombre": (propuesta(b) or {}).get("nombre") or b.nombre_leido, "ci": b.cedula_leida, "tipo": b.tipo,
                  "pag": f"{b.lote.nombre_archivo} · {paginas_txt(b)}" if b.lote else paginas_txt(b),
                  "paginas": paginas_txt(b), "archivo": b.lote.nombre_archivo if b.lote else "",
                  "lote_id": b.lote_id, "pagina": b.pagina, "pagina_fin": b.pagina_fin, "tiene_archivo": bool(b.lote and b.lote.archivo),
                  "sugerido": b.sugerido_id, "coincide": b.coincidencia, "codigo": b.codigo_leido or "",
-                 "propuesta": (b.datos or {}).get("propuesta"), "nuevo": bool((b.datos or {}).get("nuevo"))} for b in q]
+                 "propuesta": propuesta(b), "nuevo": bool((b.datos or {}).get("nuevo"))} for b in q]
 
     @router.post("/{bono_id}/registrar-empleado", status_code=201)
     def registrar_empleado(bono_id: int, body: EmpleadoIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
@@ -141,6 +150,8 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         b.empleado_id = e.id
         otros = asignar_relacionados(db, e)
         registrar(db, u.usuario, clase, f"Registró a {e.nombre} desde {b.tipo} {b.anio} y le asignó {1 + otros} documento(s)", e.id)
+        db.flush()
+        unir_contiguos(db, e.id)  # sus hojas seguidas del mismo lote quedan como un solo documento
         db.commit()
         return {"empleado_id": e.id, "nombre": e.nombre, "asignados": 1 + otros}
 
@@ -154,7 +165,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         for b in q.order_by(Registro.id).all():
             if b.empleado_id:  # ya lo asignó un registro anterior de este mismo recorrido
                 continue
-            prop = (b.datos or {}).get("propuesta") or {}
+            prop = propuesta(b) or {}
             if not prop.get("nombre"):  # sin cédula sí se registra: el sistema avisa hasta que se complete
                 errores.append(f"{paginas_txt(b)}: falta el nombre")
                 continue
@@ -168,6 +179,8 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
                 errores.append(f"{prop['nombre']}: {exc.detail}")
         if creados:
             registrar(db, u.usuario, clase, f"Registró {len(creados)} empleado(s) nuevos desde {titulo.lower()}")
+        db.flush()
+        unir_contiguos(db)
         db.commit()
         return {"creados": len(creados), "asignados": asignados, "errores": errores}
 
@@ -179,6 +192,8 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
             raise HTTPException(404, "Registro o empleado no encontrado")
         b.empleado_id = e.id
         registrar(db, u.usuario, clase, f"Asignó {b.tipo} {b.anio} a {e.nombre}", e.id)
+        db.flush()
+        unir_contiguos(db, e.id)
         db.commit()
         return {"ok": True}
 
@@ -283,6 +298,23 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         if not l or not l.archivo:
             raise HTTPException(404, "Este lote no tiene archivo digital")
         return FileResponse(STORAGE_DIR / l.archivo, media_type="application/pdf")
+
+    @router.get("/{registro_id}/pdf")
+    def pdf_registro(registro_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+        """Solo las páginas de ese empleado, no el PDF completo del lote con todos los demás."""
+        b = db.get(Registro, registro_id)
+        if not b or not b.lote or not b.lote.archivo:
+            raise HTTPException(404, "Este registro no tiene archivo digital")
+        ini, fin = b.pagina, max(b.pagina, b.pagina_fin or b.pagina)
+        destino = STORAGE_DIR / "cache" / f"{carpeta}_reg{b.id}_{b.lote_id}_{ini}-{fin}.pdf"
+        if not destino.exists():
+            origen = STORAGE_DIR / b.lote.archivo
+            total = pdf.contar_paginas(origen)
+            if not 1 <= ini <= total:
+                raise HTTPException(404, "La página ya no existe en el PDF")
+            pdf.extraer_paginas([(origen, n - 1) for n in range(ini, min(fin, total) + 1)], destino)
+        nombre = f"{carpeta}_{b.anio}_{b.empleado_id or 'sin_asignar'}.pdf"
+        return FileResponse(destino, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nombre}"'})
 
     @router.get("/lotes/{lote_id}/pagina/{n}.png")
     def png_lote(lote_id: int, n: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):

@@ -614,3 +614,59 @@ def test_registrar_empleado_sin_cedula_y_completarla_despues(client):
     assert any(x["id"] == bid for x in client.get(f"/api/empleados/{eid}/bonos").json())
     assert eid not in {x["emp"] for x in client.get("/api/bandeja").json() if x["motivo"] == "sin_cedula"}
     assert client.patch(f"/api/empleados/{eid}", json={"cedula": "V-24.435.927"}).status_code in (200, 409)
+
+
+def test_cedula_se_escribe_de_cualquier_forma_y_se_guarda_con_v(client):
+    for i, (escrita, guardada) in enumerate([("10156639", "V-10.156.639"), ("v 11.222.333", "V-11.222.333"),
+                                             ("C.I. 12,345,679", "V-12.345.679"), ("e-81234567", "E-81.234.567")]):
+        r = client.post("/api/empleados", json={"nombre": f"Persona Formato {i}", "cedula": escrita})
+        assert r.status_code == 201, r.text
+        assert r.json()["ci"] == guardada
+    eid = r.json()["id"]
+    assert client.patch(f"/api/empleados/{eid}", json={"cedula": "9.876.543"}).json()["ci"] == "V-9.876.543"
+    assert client.post("/api/empleados", json={"nombre": "Mal Escrita", "cedula": "abc"}).status_code == 400
+    assert client.post(f"/api/empleados/{eid}/familiares", json={"parentesco": "hijo", "nombre": "Hijo Formato", "cedula": "30111222",
+                                                                 "fecha_nacimiento": "2010-01-01"}).status_code == 201
+    hijo = next(h for h in client.get(f"/api/empleados/{eid}").json()["hijos"] if h["nombre"] == "Hijo Formato")
+    assert hijo["ci"] == "V-30.111.222"
+
+
+def test_pdf_de_una_accion_trae_solo_sus_paginas(client, ejemplos):
+    """En el expediente se ve solo la parte del empleado, no el PDF completo del lote."""
+    import io, shutil
+    from pypdf import PdfReader
+    from app.config import STORAGE_DIR
+    from app.db import SessionLocal
+    from app.models import Accion, LoteAccion
+    destino = STORAGE_DIR / "acciones" / "prueba_lote.pdf"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ejemplos / "Perez_Maria_PDF1.pdf", destino)  # varias páginas
+    total = len(PdfReader(str(destino)).pages)
+    assert total >= 3
+    with SessionLocal() as db:
+        l = LoteAccion(anio=2021, tipo_bono="ESPP", nombre_archivo="lote.pdf", archivo="acciones/prueba_lote.pdf", paginas=total, estado="listo")
+        db.add(l); db.flush()
+        a = Accion(anio=2021, tipo="ESPP", lote_id=l.id, pagina=2, pagina_fin=3, empleado_id="IBM-0482")
+        db.add(a); db.commit()
+        aid = a.id
+    r = client.get(f"/api/acciones/{aid}/pdf")
+    assert r.status_code == 200 and len(PdfReader(io.BytesIO(r.content)).pages) == 2
+    fila = next(x for x in client.get("/api/empleados/IBM-0482/acciones").json() if x["id"] == aid)
+    assert fila["pag"].startswith("págs. 2–3")
+
+
+def test_hojas_seguidas_de_la_misma_persona_se_unen(client):
+    from app.db import SessionLocal
+    from app.models import Accion, LoteAccion
+    with SessionLocal() as db:
+        l = LoteAccion(anio=2020, tipo_bono="ESPP", nombre_archivo="u.pdf", paginas=10, estado="listo")
+        db.add(l); db.flush()
+        a = Accion(anio=2020, tipo="ESPP", lote_id=l.id, pagina=3, pagina_fin=5, empleado_id="IBM-0355", datos={"clases": ["carta", "firmas"]})
+        b = Accion(anio=2020, tipo="ESPP", lote_id=l.id, pagina=6, datos={"clases": ["formulario"]})      # sin asignar, seguida
+        c = Accion(anio=2020, tipo="ESPP", lote_id=l.id, pagina=9, empleado_id="IBM-0355")               # no seguida: queda aparte
+        db.add_all([a, b, c]); db.commit()
+        aid, bid, cid = a.id, b.id, c.id
+    assert client.post(f"/api/acciones/{bid}/asignar", json={"empleado_id": "IBM-0355"}).status_code == 200
+    filas = {x["id"]: x for x in client.get("/api/empleados/IBM-0355/acciones").json() if x["anio"] == 2020}
+    assert set(filas) == {aid, cid}
+    assert filas[aid]["pagina"] == 3 and filas[aid]["pagina_fin"] == 6 and filas[aid]["pag"].startswith("págs. 3–6")

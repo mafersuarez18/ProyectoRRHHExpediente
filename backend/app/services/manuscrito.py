@@ -69,4 +69,8 @@ def nombre(texto: str) -> str:
     """Limpia un nombre leído: quita signos sueltos y pone mayúscula inicial."""
     t = re.sub(r"[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]", " ", texto or "")
     palabras = [p for p in t.split() if len(p) > 1 or p.lower() in ("y",)]
-    return " ".join(p.capitalize() for p in palabras)[:160]
+    while palabras and palabras[0].lower() == "y":  # "y" solo vale entre apellidos, no al principio ni al final
+        palabras.pop(0)
+    while palabras and palabras[-1].lower() == "y":
+        palabras.pop()
+    return " ".join("y" if p.lower() == "y" else p.capitalize() for p in palabras)[:160]

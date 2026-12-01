@@ -55,7 +55,8 @@ def leer_empleados(contenido: bytes) -> tuple[list[dict], list[str]]:
             continue
         row = list(row) + [None] * (8 - len(row))
         try:
-            num, nombre, ci = (str(row[0] or "").strip(), str(row[1] or "").strip(), str(row[2] or "").strip().upper())
+            celda = int(row[2]) if isinstance(row[2], float) and row[2].is_integer() else row[2]  # cédula escrita como número
+            num, nombre, ci = (str(row[0] or "").strip(), str(row[1] or "").strip(), str(celda or "").strip().upper())
             if not (nombre and ci):
                 raise ValueError("Nombre y cédula son obligatorios")
             filas.append({"id": num, "nombre": nombre, "cedula": ci, "cargo": str(row[3] or "").strip(),
