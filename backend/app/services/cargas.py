@@ -1,6 +1,7 @@
 """Procesamiento de una carga de expediente (1–2 PDF de un empleado) y su confirmación."""
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
@@ -102,6 +103,9 @@ def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
     for g in grupos:
         g["origen"] = origen_paginas(paginas, g["pages"])
         g.setdefault("familiar_id", None)
+        if not g["tipo"] and all(paginas[n - 1].get("en_blanco") for n in g["pages"]):  # reverso vacío: ya viene descartado
+            g["en_blanco"] = True
+            g["nota"] = "Hoja en blanco: se descartó sola. Puede restaurarla si hiciera falta."
         if g["tipo"] == BONOS:  # "RECIBO DE BONO VACACIONAL" → Tipo de bono = Bono vacacional
             texto = "\n".join(paginas[n - 1].get("texto", "") for n in g["pages"])
             for c in g["fields"]:
@@ -168,23 +172,35 @@ def procesar_carga(carga_id: int) -> None:
     db = SessionLocal()
     try:
         carga = db.get(Carga, carga_id)
-        paginas, offset = [], 0
         palabras = [{"key": t.key, "palabras_clave": tipo_dict(t)["keywords"]} for t in db.query(TipoDocumento).filter_by(activo=True)]
-        for a, arch in enumerate(carga.archivos):
-            def avance(n, base=offset):
-                carga.procesadas = base + n
+        trabajos = [(a, i) for a, arch in enumerate(carga.archivos) for i in range(arch["paginas"])]
+
+        def una(trabajo):
+            """Todo lo de una página (lectura, tabla del seguro, cédula). Corre en paralelo con otras páginas."""
+            a, i = trabajo
+            ruta = STORAGE_DIR / carga.archivos[a]["ruta"]
+            p = pdf.leer_pagina(ruta, i)
+            pagina = {"archivo": a, "indice": i, "chars": len(p["texto"].strip()), "ocr": p["ocr"], "giro": p.get("giro", 0), "texto": p["texto"][:6000]}
+            if p.get("en_blanco"):
+                pagina["en_blanco"] = True
+                return pagina
+            if p["ocr"] and es_planilla_seguro(p["texto"]):
+                tabla = pdf.leer_tabla_seguro(ruta, i, p.get("giro", 0))
+                if tabla:
+                    pagina["tabla"] = tabla
+            marcar_carnet(pagina, ruta, palabras)
+            if p["ocr"] and (parece_cedula(p["texto"]) or pagina.get("es_cedula")):
+                pagina["carnet"] = pdf.leer_carnet(ruta, i, pagina.get("giro", 0))
+            return pagina
+
+        hechas: dict[tuple, dict] = {}
+        with ThreadPoolExecutor(pdf.HILOS_OCR) as hilos:
+            futuros = {hilos.submit(una, t): t for t in trabajos}
+            for f in as_completed(futuros):
+                hechas[futuros[f]] = f.result()
+                carga.procesadas = len(hechas)
                 db.commit()
-            for p in pdf.texto_paginas(STORAGE_DIR / arch["ruta"], avance):
-                paginas.append({"n": len(paginas) + 1, "archivo": a, "indice": p["indice"],
-                                "chars": len(p["texto"].strip()), "ocr": p["ocr"], "giro": p.get("giro", 0), "texto": p["texto"][:6000]})
-                if p["ocr"] and es_planilla_seguro(p["texto"]):
-                    tabla = pdf.leer_tabla_seguro(STORAGE_DIR / arch["ruta"], p["indice"], p.get("giro", 0))
-                    if tabla:
-                        paginas[-1]["tabla"] = tabla
-                marcar_carnet(paginas[-1], STORAGE_DIR / arch["ruta"], palabras)
-                if p["ocr"] and (parece_cedula(p["texto"]) or paginas[-1].get("es_cedula")):
-                    paginas[-1]["carnet"] = pdf.leer_carnet(STORAGE_DIR / arch["ruta"], p["indice"], paginas[-1].get("giro", 0))
-            offset += arch["paginas"]
+        paginas = [{"n": n, **hechas[t]} for n, t in enumerate(trabajos, 1)]
 
         armar_grupos(db, carga, paginas)
         carga.procesadas, carga.estado = len(paginas), "por_revisar"

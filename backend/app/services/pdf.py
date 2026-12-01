@@ -16,6 +16,9 @@ log = logging.getLogger("rrhh.pdf")
 # pdfium no es seguro con varios hilos a la vez: todo acceso pasa por este candado
 _PDFIUM = threading.RLock()
 MIN_CHARS_TEXTO = 25  # menos que esto = página escaneada sin capa de texto
+# Varias páginas se leen a la vez (cada una en su propio Tesseract): cada Tesseract usa un solo núcleo
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+HILOS_OCR = max(2, min(6, (os.cpu_count() or 2) // 2))
 
 
 # Idiomas del OCR dentro del proyecto (el instalador de Tesseract para Windows no siempre trae español)
@@ -67,39 +70,59 @@ def giro_pagina(imagen) -> int:
         return 0
 
 
-def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
-    """Devuelve [{indice, texto, ocr, giro}] por página. Usa OCR solo si la página no trae texto; si está girada, la endereza antes."""
-    salida = []
+def leer_pagina(ruta: Path, i: int) -> dict:
+    """Texto de UNA página {indice, texto, ocr, giro}: OCR solo si no trae texto; si está girada, la endereza antes.
+    Se puede llamar desde varios hilos a la vez (pdfium va con candado; el OCR, que es lo lento, no)."""
     with _PDFIUM:
         doc = pdfium.PdfDocument(str(ruta))
-        total = len(doc)
-        doc.close()
-    for i in range(total):
-        with _PDFIUM:  # se libera entre páginas para no bloquear las miniaturas
-            pdf = pdfium.PdfDocument(str(ruta))
-            try:
-                pagina = pdf[i]
-                texto = pagina.get_textpage().get_text_range() or ""
-                imagen = None
-                if len(texto.strip()) < MIN_CHARS_TEXTO and ocr_disponible():
-                    imagen = pagina.render(scale=300 / 72).to_pil()
-            finally:
-                pdf.close()
-        usado_ocr, giro = False, 0
-        if imagen is not None:  # el OCR corre fuera del candado (es lo más lento)
-            import pytesseract
-            giro = giro_pagina(imagen)
-            if giro:
-                imagen = imagen.rotate(-giro, expand=True, fillcolor="white")
-            try:
-                texto = pytesseract.image_to_string(imagen, lang=OCR_LANG)
-            except pytesseract.TesseractError:
-                texto = pytesseract.image_to_string(imagen)  # sin paquete de idioma español
-            usado_ocr = True
-        salida.append({"indice": i, "texto": texto, "ocr": usado_ocr, "giro": giro})
+        try:
+            pagina = doc[i]
+            texto = pagina.get_textpage().get_text_range() or ""
+            imagen = None
+            if len(texto.strip()) < MIN_CHARS_TEXTO and ocr_disponible():
+                imagen = pagina.render(scale=300 / 72).to_pil()
+        finally:
+            doc.close()
+    usado_ocr, giro = False, 0
+    if imagen is not None:
+        import pytesseract
+        if _en_blanco(imagen):  # reverso sin nada escrito: no hace falta leerlo
+            return {"indice": i, "texto": "", "ocr": True, "giro": 0, "en_blanco": True}
+        giro = giro_pagina(imagen)
+        if giro:
+            imagen = imagen.rotate(-giro, expand=True, fillcolor="white")
+        try:
+            texto = pytesseract.image_to_string(imagen, lang=OCR_LANG)
+        except pytesseract.TesseractError:
+            texto = pytesseract.image_to_string(imagen)  # sin paquete de idioma español
+        usado_ocr = True
+    return {"indice": i, "texto": texto, "ocr": usado_ocr, "giro": giro}
+
+
+def _en_blanco(imagen) -> bool:
+    """Hoja sin nada (menos de 0,05 % de tinta): típico reverso escaneado."""
+    chica = imagen.convert("L").resize((max(1, imagen.width // 6), max(1, imagen.height // 6)))
+    oscuros = sum(chica.histogram()[:110])
+    return oscuros < chica.width * chica.height * 0.0005
+
+
+def texto_paginas(ruta: Path, al_avanzar=None) -> list[dict]:
+    """Devuelve [{indice, texto, ocr, giro}] por página, en orden (una tras otra)."""
+    salida = []
+    for i in range(contar_paginas_pdfium(ruta)):
+        salida.append(leer_pagina(ruta, i))
         if al_avanzar:
             al_avanzar(i + 1)
     return salida
+
+
+def contar_paginas_pdfium(ruta: Path) -> int:
+    with _PDFIUM:
+        doc = pdfium.PdfDocument(str(ruta))
+        try:
+            return len(doc)
+        finally:
+            doc.close()
 
 
 def imagenes_paginas(ruta: Path, dpi: int = 300):

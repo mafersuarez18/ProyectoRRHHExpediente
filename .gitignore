@@ -21,3 +21,7 @@ backend/tessdata/*
 
 # Modelo de escritura a mano (se descarga con tools/instalar_manuscrito.py)
 backend/modelos/
+
+# Respaldos (datos personales): nunca a git
+RespaldoExpedientes_*/
+*.dump

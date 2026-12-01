@@ -337,7 +337,7 @@
       </div></header>`;
     const aside = `<aside class="fixed left-0 top-12 bottom-0 w-60 bg-white border-r border-cg-20 z-40 hidden lg:flex flex-col justify-between">
       <nav class="py-3 flex flex-col">${NAV.map(n => `<a href="${n[3]}" class="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${n[0] === active ? 'bg-ib-60 text-white font-semibold' : 'text-cg-70 hover:bg-cg-10 hover:text-cg-100'}"><span class="ms text-[19px]">${n[2]}</span><span class="flex-1">${n[1]}</span>${n[0] === 'bandeja' ? `<span data-badge class="${n[0] === active ? 'bg-white text-ib-60' : 'bg-er text-white'} text-[11px] font-bold px-1.5"></span>` : ''}</a>`).join('')}</nav>
-      <div class="p-4 border-t border-cg-20 text-[11px] text-cg-60 space-y-1"><div class="flex items-center gap-1.5 text-ok-tx font-medium"><span class="ms text-[15px]">dns</span>Servidor interno · Sin nube</div><div class="mono">v0.3 · local</div></div></aside>`;
+      <div class="p-4 border-t border-cg-20 text-[11px] text-cg-60 space-y-1"><div class="flex items-center gap-1.5 text-ok-tx font-medium"><span class="ms text-[15px]">dns</span>Servidor interno · Sin nube</div><div class="mono">v${D.version || ""} · local</div></div></aside>`;
     document.body.insertAdjacentHTML('afterbegin', header + aside);
     App.tareas.iniciar();
     const main = document.getElementById('main');

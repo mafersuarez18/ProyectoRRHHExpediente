@@ -53,7 +53,10 @@ def _posicion(norm: str, clave: str) -> int:
         palabras = norm[:ENCABEZADO].split(" ")
         for i in range(len(palabras) - n + 1):
             parte = palabras[i:i + n]
-            if SequenceMatcher(None, " ".join(parte), k).ratio() >= 0.88 and all(SequenceMatcher(None, a, b).ratio() >= 0.6 for a, b in zip(parte, k.split())):
+            sm = SequenceMatcher(None, " ".join(parte), k, autojunk=False)
+            if sm.real_quick_ratio() < 0.88 or sm.quick_ratio() < 0.88:  # cotas rápidas: descarta casi todo sin el cálculo lento
+                continue
+            if sm.ratio() >= 0.88 and all(SequenceMatcher(None, a, b).ratio() >= 0.6 for a, b in zip(parte, k.split())):
                 return len(" ".join(palabras[:i])) + (1 if i else 0)
     return -1
 

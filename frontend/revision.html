@@ -42,7 +42,7 @@
   </div>
 </div></main>
 
-<script src="assets/shell.js?v=7"></script>
+<script src="assets/shell.js?v=8"></script>
 <script>
 App.ready(async D => {
   document.body.insertAdjacentHTML('beforeend', `<datalist id="tipos-bono">${D.tiposBono.map(t => `<option value="${App.esc(t)}">`).join('')}</datalist>`);
@@ -133,7 +133,7 @@ App.ready(async D => {
   const [docs, accs, bons] = await Promise.all([App.api(`/api/empleados/${enc}/documentos`), App.api(`/api/empleados/${enc}/acciones`), App.api(`/api/empleados/${enc}/bonos`)]);
   const ANUAL = { acciones: 'acciones', bonos: 'bonos' }; // se guardan por año, no en el checklist
   const tipoBono = g => (g.fields.find(f => /^tipo/i.test(f[0])) || [, ''])[1];
-  const G = carga.grupos.map(g => ({ ...g, fields: g.fields.map(f => [...f]), ok: !!g.tipo && g.conf >= U, discarded: false }));
+  const G = carga.grupos.map(g => ({ ...g, fields: g.fields.map(f => [...f]), ok: !!g.tipo && g.conf >= U || !!g.en_blanco, discarded: !!g.en_blanco }));
   let sel = { g: G[0].id, p: G[0].pages[0] }, zoom = 1, rot = 0, first = true;
   const pageOf = p => G.find(g => g.pages.includes(p));
   const seguidas = g => g.pages.every((p, i) => p === g.pages[0] + i);

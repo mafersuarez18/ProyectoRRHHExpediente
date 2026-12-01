@@ -1,13 +1,15 @@
 # Expedientes RRHH · IBM Venezuela
 
-Sistema local para digitalizar los expedientes del personal. Hace lo siguiente:
+Sistema local para digitalizar los expedientes del personal (versión **0.5.0**). Hace lo siguiente:
 
 - Sube uno o varios PDF por empleado (hasta 20 a la vez); el sistema separa y clasifica cada documento y alguien lo confirma.
+- Lee PDF escaneados (Tesseract) y también **lo escrito a mano** (TrOCR local).
 - Calcula los documentos faltantes.
 - Asocia los bonos y el beneficio de acciones por año (el primer año se elige en la pantalla; por defecto 2018).
-- Registra empleados nuevos a partir de sus PDF.
-- Avisa si está la cédula del cónyuge pero falta el acta de matrimonio o concubinato.
-- Avisa de los hijos que cumplen 21 años (seguro).
+- Registra empleados nuevos a partir de sus PDF o de los lotes de bonos/acciones, y avisa si ya existe alguien parecido.
+- Lee en segundo plano: se puede seguir usando el sistema y avisa al terminar.
+- Avisa si está la cédula del cónyuge pero falta el acta de matrimonio o concubinato, y de los empleados sin cédula.
+- Avisa de los hijos que cumplen 21 años (seguro) y de los contratos a tiempo determinado por vencer.
 
 **Todo corre en un servidor interno: no usa servicios en la nube ni IA externa.**
 
@@ -23,16 +25,25 @@ ProyectoRRHHexpedientes/
 │   │   ├── seed.py             datos iniciales y demo ficticia
 │   │   ├── routers/            endpoints /api/...
 │   │   └── services/
-│   │       ├── clasificador.py  ← reglas de "huellas" (palabras clave) y extracción
-│   │       ├── cargas.py        procesar y confirmar los PDF de un expediente
+│   │       ├── clasificador.py  ← reglas de "huellas" (palabras clave), formato de cédula y extracción
+│   │       ├── cargas.py        procesar (en paralelo) y confirmar los PDF de un expediente
+│   │       ├── autollenado.py   completa campos cruzando documentos y la ficha
+│   │       ├── cedula_ocr.py    lectura reforzada de cédulas (recorta la tarjeta)
+│   │       ├── tabla_seguro.py  tabla de beneficiarios del seguro de vida
 │   │       ├── completitud.py   reglas de faltantes
-│   │       ├── bonos.py         lotes por año (bonos y acciones)
-│   │       ├── acciones.py      pasa un documento de acciones de un expediente a su año
+│   │       ├── repetidos.py     documentos o PDF ya subidos
+│   │       ├── bonos.py         lotes por año (bonos y acciones); une hojas seguidas de una persona
+│   │       ├── hojas.py         lotes escaneados por persona: formulario, carta, firmas y listado impreso
+│   │       ├── manuscrito.py    lectura de escritura a mano (TrOCR local)
+│   │       ├── acciones.py      pasa un documento de acciones/bonos de un expediente a su año
 │   │       ├── identidad.py     propone de quién son los PDF subidos sin empleado
+│   │       ├── numero.py        N° de empleado provisional (SN-…) y cambio de N°
+│   │       ├── requisitos.py    revisa que estén instaladas las tecnologías de lectura
 │   │       ├── pdf.py           texto, OCR local, miniaturas, separar páginas
 │   │       └── excel.py         importación/exportación
 │   ├── tests/          pruebas automáticas (pytest)
-│   ├── tools/          scripts de apoyo (OCR, escritura a mano, acceso directo, verificar, ejemplos)
+│   ├── tools/          scripts de apoyo: instalar_ocr.ps1, instalar_manuscrito.py, verificar_requisitos.py,
+│   │                   respaldar.ps1 / restaurar.ps1, crear_acceso_directo.ps1, actualizar_catalogo.py, generar_ejemplos.py
 │   ├── hooks/          revisión automática después de cada git pull
 │   ├── instalar.ps1    instalar desde cero
 │   ├── actualizar.bat  actualizar (git pull + tecnologías)
@@ -53,17 +64,23 @@ cd ProyectoRRHHExpediente
 powershell -ExecutionPolicy Bypass -File backend\instalar.ps1
 ```
 
-El instalador pide la clave de `postgres` y deja todo listo: base de datos, demo, pruebas y acceso directo. Para hacerlo con Claude Code, ver [INSTALAR_CON_CLAUDE.md](INSTALAR_CON_CLAUDE.md).
+El instalador pide la clave de `postgres` y deja todo listo: Tesseract 5.4, lectura de escritura a mano (~1,5 GB), base de datos, demo, pruebas y acceso directo. En el servidor real use `-SinDemo` y luego restaure un respaldo del equipo original (ver *Respaldos*). Paso a paso con Claude Code: [INSTALAR_CON_CLAUDE.md](INSTALAR_CON_CLAUDE.md).
 
 ## Actualizar una computadora donde ya está instalado
 
-Doble clic en `backend\actualizar.bat` (apaga, `git pull`, revisa dependencias y OCR, y vuelve a abrir). También sirve `backend\detener.bat`, `git pull` y el acceso directo: la base y el catálogo se actualizan solos al arrancar. Los datos no viajan por git.
+Doble clic en `backend\actualizar.bat` (apaga, `git pull`, instala lo que falte o haya cambiado, verifica y vuelve a abrir). Con un `git pull` normal también se instalan solas las tecnologías nuevas (`backend/hooks/post-merge`). La base y el catálogo se ajustan solos al arrancar, sin borrar datos. Los datos no viajan por git.
 
 ## Uso diario
 
 - **Abrir:** acceso directo **"Expedientes RRHH"** del escritorio ([backend/abrir.vbs](backend/abrir.vbs)). Si el servidor está apagado, lo enciende en segundo plano. Para volver a crear el acceso directo: `powershell -ExecutionPolicy Bypass -File backend\tools\crear_acceso_directo.ps1`.
 - **Apagar:** `backend\detener.bat`.
 - **Registro del servidor:** `backend\logs\servidor.log`.
+- **Lecturas en segundo plano:** al subir PDF se puede cerrar la ventana y seguir trabajando. El avance se ve arriba, junto a la campana ("Leyendo… 40%"), y al terminar aparece un aviso con enlace a dónde consultarlo. Si el servidor se apaga a mitad, la lectura se retoma sola al encender.
+- **Respaldo:** `powershell -ExecutionPolicy Bypass -File backend\tools\respaldar.ps1` (ver *Respaldos*).
+
+## Respaldos y llevar los datos a otro equipo
+
+`backend\tools\respaldar.ps1` crea en el Escritorio la carpeta `RespaldoExpedientes_AAAA-MM-DD_HHMM` con toda la base (`expedientes.dump`: empleados, documentos, bonos, acciones, configuración, usuarios, ajustes) y los PDF (`storage\`). `backend\tools\restaurar.ps1 -Origen "<carpeta>"` la restaura en otro equipo ya instalado: reemplaza la base (en una sola transacción) y los archivos. Los respaldos tienen datos personales: guárdelos en un lugar seguro e interno; están excluidos de git.
 
 ## Arrancar manualmente (alternativa)
 
@@ -106,13 +123,14 @@ Por defecto el sistema usa SQLite (`backend/data/rrhh.db`) para funcionar sin in
 
 No hay que cambiar código. Toda la aplicación usa SQLAlchemy, así que funciona igual con los dos motores.
 
-> **Cambios de estructura:** hoy las tablas se crean con `create_all` (solo crea las tablas que faltan, no modifica las existentes). Cuando se agreguen columnas con datos reales ya cargados, conviene incorporar **Alembic** para migraciones.
+> **Cambios de estructura:** las tablas se crean con `create_all` y las columnas nuevas se agregan solas al arrancar (`_columnas_nuevas` en `db.py`), sin borrar datos. Para cambios más complejos conviene incorporar **Alembic**.
 
 ## OCR (páginas escaneadas sin texto)
 
 - Si el escáner genera **"PDF buscable"** (con OCR), no hace falta nada más.
 - Si no, instale **Tesseract** (`winget install -e --id UB-Mannheim.TesseractOCR`). El idioma español ya viene en `backend/tessdata`; `instalar.ps1` y `actualizar.bat` instalan Tesseract si falta. Si ya había una carga sin leer, use **Volver a leer** en su revisión. Si no queda en el PATH, indique la ruta en `TESSERACT_CMD` dentro de `.env`.
 - *Configuración → Almacenamiento* muestra si el OCR está activo.
+- Las páginas se leen en paralelo (hasta 6 a la vez) y los reversos en blanco se saltan y llegan ya descartados a la revisión.
 - **Obligatorio:** Tesseract **5.4** y la lectura de escritura a mano (PyTorch CPU + modelo TrOCR, `tools/instalar_manuscrito.py`, versiones en `requirements-manuscrito.txt`). Lista completa y versiones en [INSTALAR_CON_CLAUDE.md](INSTALAR_CON_CLAUDE.md). Comprobar con `.venv\Scripts\python tools\verificar_requisitos.py`; después de cada `git pull` lo revisa solo `backend/hooks/post-merge`.
 
 ## Ajustar la clasificación con los escaneos reales
@@ -138,13 +156,22 @@ Si se cambia el catálogo por defecto en `app/seed.py` (tipos o palabras clave n
 *Empleados → Registrar desde PDF* (o *Adjuntar documentos → Empleado nuevo o sin identificar*). El sistema lee cédula, nombre, N° de empleado, cargo, área y fecha de ingreso:
 
 - Si la cédula ya existe, propone adjuntar los PDF al expediente de ese empleado.
-- Si no, muestra los datos leídos para corregirlos y registrar al empleado. Solo son obligatorios el nombre y la cédula. Sin N° de empleado se usa uno provisional (`SN-` + cédula, se ve como "Sin N°"); el definitivo se escribe después en *Editar datos* o llega por Excel, sin perder nada. No permite repetir cédula ni N° de empleado.
+- Si no, muestra los datos leídos para corregirlos y registrar al empleado. Sin N° de empleado se usa uno provisional (`SN-` + cédula, o `SN-SC1`… si no hay cédula; se ve como "Sin N°"); el definitivo se escribe después en *Editar datos* o llega por Excel, sin perder nada. No permite repetir cédula ni N° de empleado.
+- **¿Ya está registrado?** Al escribir el nombre (desde la 3.ª letra), la cédula o el N° en cualquier formulario de registro, aparecen los empleados parecidos (tolera acentos y errores de lectura) para usarlos en vez de registrarlos otra vez.
+- **Cédula en cualquier formato:** `10156639`, `10.156.639`, `v-10156639`, `C.I. …` se guardan como `V-10.156.639` (o `E-` si se indica). También para cónyuge, hijos y Excel.
+- **Sin cédula:** desde los lotes de bonos/acciones se puede registrar a alguien cuya cédula no se lee; queda el aviso "Falta la cédula" (bandeja, expediente y lista) hasta completarla, y al completarla se le asocian los bonos/acciones que la traían.
 
 Mientras nadie lo decida, la carga queda en la Bandeja como "Empleado por identificar".
 
 ## Beneficio de acciones
 
-La pantalla **Acciones** funciona como la de Bonos: se suben los PDF de un año y cada página se asigna sola por cédula o, si no trae cédula, por N° de empleado. Lo que no se reconoce queda en "Sin asignar". Un documento de acciones encontrado en la carga de un expediente se guarda en el año de su fecha. Las acciones no cuentan para la completitud.
+La pantalla **Acciones** funciona como la de Bonos: se suben los PDF de un año y cada página se asigna sola por cédula o, si no trae cédula, por N° de empleado. Lo que no se reconoce queda en "Sin asignar". Un documento de acciones (o un recibo de bono) encontrado en la carga de un expediente se guarda en el año de su fecha. Las acciones y los bonos no cuentan para la completitud.
+
+- **Lotes escaneados y escritos a mano (ESPP):** el sistema agrupa las hojas de cada persona (formulario, carta, firmas), lee lo escrito a mano y confirma nombre y N° con el listado impreso del lote. Las cédulas escritas a mano son lo menos fiable: el formulario de registro las marca para verificar.
+- **Sin asignar → Registrar empleado:** muestra los datos leídos (editables, con su origen) al lado de las páginas de la persona; se confirma con *Confirmar y registrar*. *Registrar los N nuevos* lo hace en bloque.
+- **Solo sus páginas:** desde el expediente o desde "Sin asignar", cada registro abre solo las páginas de esa persona, no el PDF completo del lote.
+- **Hojas seguidas** de una misma persona (mismo lote, tipo y fecha) se unen en un solo registro.
+- **Volver a leer** un lote (detalle del año): vuelve a leer lo no asignado; lo ya asignado no se toca.
 
 ## Cédula del cónyuge sin acta
 
@@ -178,8 +205,10 @@ La documentación interactiva de todos los endpoints está en http://127.0.0.1:8
 | Acciones | `/api/acciones/...` (iguales a los de bonos), `GET /api/empleados/{id}/acciones` |
 | Solicitudes | `POST /api/empleados/{id}/solicitudes` |
 | Documentos | `GET /api/documentos/{id}/pdf`, `POST /api/documentos/{id}/validar`, `GET /api/bandeja` |
-| Bonos | `GET /api/bonos/anios`, `POST /api/bonos/lotes`, `GET /api/bonos/sin-asignar`, `POST /api/bonos/{id}/asignar` |
-| Configuración | `GET/POST/PATCH /api/tipos`, `POST /api/tipos/probar`, `/api/usuarios`, `GET /api/sistema` |
+| Bonos | `GET /api/bonos/anios`, `PUT /api/bonos/primer-anio`, `POST /api/bonos/lotes`, `POST /api/bonos/lotes/{id}/reprocesar`, `GET /api/bonos/sin-asignar`, `POST /api/bonos/{id}/asignar`, `POST /api/bonos/{id}/registrar-empleado`, `POST /api/bonos/registrar-nuevos`, `GET /api/bonos/{id}/pdf` (solo sus páginas) |
+| Lecturas en curso | `GET /api/tareas` |
+| Revisión de una carga | `POST /api/cargas/{id}/pagina/{n}/girar`, `POST /api/cargas/{id}/releer`, `POST /api/cargas/{id}/proponer` |
+| Configuración | `GET/POST/PATCH /api/tipos`, `POST /api/tipos/probar`, `/api/usuarios`, `GET /api/sistema` (incluye las tecnologías instaladas) |
 | Reportes | `GET /api/reportes/faltantes.xlsx`, `GET /api/reportes/indicadores.xlsx` |
 
 ## Roles
@@ -193,9 +222,10 @@ La documentación interactiva de todos los endpoints está en http://127.0.0.1:8
 ## Pendiente / siguientes pasos
 
 - [ ] Ajustar las palabras clave con los escaneos reales (contrato tipo A/B, etc.).
-- [ ] Pasar a PostgreSQL y definir el respaldo diario de la base y de `STORAGE_DIR`.
-- [ ] Alembic para migraciones cuando haya datos reales.
-- [ ] En la pantalla de revisión: mover una página de un documento a otro (hoy solo se puede cambiar el tipo o descartar).
+- [x] Pasar a PostgreSQL. **Pendiente:** programar el respaldo periódico (`tools\respaldar.ps1`) y guardarlo fuera del equipo.
+- [ ] Alembic para migraciones (hoy: `create_all` + columnas nuevas automáticas en `db.py`).
+- [x] En la revisión: separar, mover y girar páginas; vista previa grande.
+- [ ] Acelerar la lectura de lotes escritos a mano (leer varias páginas a la vez, como ya hacen los expedientes).
 - [ ] Copiar Tailwind y las fuentes al servidor para que el frontend funcione sin internet (hoy se cargan de un CDN).
 - [ ] Borrar la carpeta `prototipo/` cuando ya no se usen las presentaciones sin servidor (queda en el historial de git).
 - [ ] Publicarlo en la red interna (hoy escucha solo en `127.0.0.1`). Para eso: `--host 0.0.0.0` detrás de HTTPS (IIS o nginx).

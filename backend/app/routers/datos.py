@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session, selectinload
 
-from ..config import UMBRAL_CONFIANZA
+from ..config import UMBRAL_CONFIANZA, VERSION
 from ..db import get_db
 from ..models import Accion, Actividad, Bono, Carga, Documento, Empleado, LoteAccion, LoteBono, TipoDocumento, Usuario
 from ..security import usuario_actual
@@ -29,6 +29,7 @@ def bootstrap(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual
                  .order_by(Empleado.nombre).all())
     return {
         "usuario": usuario_dict(u),
+        "version": VERSION,
         "tiposDocumento": [tipo_dict(t) for t in tipos],
         "empleados": [empleado_dict(e, tipos) for e in empleados],
         "totalEmpleados": sum(1 for e in empleados if e.estado == "Activo"),
