@@ -153,13 +153,13 @@ App.ready(async D => {
           ${p.correo ? `<p class="text-[11px] text-cg-60">Correo leído: <span class="mono">${esc(p.correo)}</span></p>` : ''}
         </div>
         <div class="space-y-3">
-          <div class="text-xs text-cg-70 flex items-center justify-between"><span>${esc(s.paginas || s.pag)} del documento</span>${s.tiene_archivo ? '<button id="rf-pdf" class="text-ib-60 hover:underline">Abrir el PDF completo</button>' : ''}</div>
+          <div class="text-xs text-cg-70 flex items-center justify-between"><span>${esc(s.paginas || s.pag)} del documento</span>${s.tiene_archivo ? '<button id="rf-pdf" class="text-ib-60 hover:underline">Abrir en PDF</button>' : ''}</div>
           ${s.tiene_archivo ? pags.map(n => `<img src="${App.url(`${C.api}/lotes/${s.lote_id}/pagina/${n}.png`)}" alt="Página ${n}" class="w-full bg-white border border-cg-20" loading="lazy"/>`).join('') : '<div class="bg-cg-10 p-6 text-sm text-cg-60 text-center">Sin archivo</div>'}
         </div>
       </div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rf-ok" class="h-10 px-5 bg-ib-60 hover:bg-ib-hover text-white text-sm font-semibold inline-flex items-center gap-2"><span class="ms text-[18px]">how_to_reg</span>Confirmar y registrar</button>`, 'max-w-5xl');
     const pdfBtn = ov.querySelector('#rf-pdf');
-    if (pdfBtn) pdfBtn.onclick = () => App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}`);
+    if (pdfBtn) pdfBtn.onclick = () => App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/${s.id}/pdf`));
     setTimeout(() => { const i = ov.querySelector('#rf-nombre'); if (i) { i.focus(); i.select(); } }, 80);
     ov.querySelector('#rf-ok').onclick = async () => {
       const fm = ov.querySelector('#rf'); if (!fm.reportValidity()) return;
@@ -185,7 +185,7 @@ App.ready(async D => {
       <div id="rt-res" class="mt-4"></div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rt-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Registrar seleccionados</button>`, 'max-w-4xl');
     ov.querySelector('#rt-all').onchange = ev => ov.querySelectorAll('[data-chk]').forEach(c => c.checked = ev.target.checked);
-    ov.addEventListener('click', ev => { const v = ev.target.closest('[data-ver]'); if (v) { const s = sin.find(x => x.id === +v.dataset.ver); App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}`); } });
+    ov.addEventListener('click', ev => { const v = ev.target.closest('[data-ver]'); if (v) { const s = sin.find(x => x.id === +v.dataset.ver); App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, App.url(`${C.api}/${s.id}/pdf`)); } });
     ov.querySelector('#rt-ok').onclick = async () => {
       const filas = [...ov.querySelectorAll('[data-rt]')].filter(tr => tr.querySelector('[data-chk]').checked);
       if (!filas.length) { App.toast('No hay nadie seleccionado', 'wr'); return; }
@@ -218,7 +218,7 @@ App.ready(async D => {
       return;
     }
     const rg = ev.target.closest('[data-reg]'); if (rg) return registrar(sin.find(x => x.id === +rg.dataset.reg));
-    const pv = ev.target.closest('[data-pv]'); if (pv) { const s = sin.find(x => x.id === +pv.dataset.pv); return App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, s.tiene_archivo ? App.url(`${C.api}/lotes/${s.lote_id}/pdf`) + `#page=${s.pagina}` : null); }
+    const pv = ev.target.closest('[data-pv]'); if (pv) { const s = sin.find(x => x.id === +pv.dataset.pv); return App.openDoc(null, `${s.tipo} ${s.anio}`, s.pag, s.tiene_archivo ? App.url(`${C.api}/${s.id}/pdf`) : null); }
     const ok = ev.target.closest('[data-ok]'); if (ok) {
       const id = +ok.dataset.ok, empId = document.querySelector(`[data-sel="${id}"]`).value;
       if (!empId) { App.toast('Elija un empleado', 'wr'); return; }
