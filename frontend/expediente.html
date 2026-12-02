@@ -175,10 +175,10 @@ App.ready(async D => {
       <div class="bg-cg-90 mb-4" style="height:420px">${d.tiene_archivo ? `<iframe src="${App.url(`/api/documentos/${d.id}/pdf`)}" class="w-full h-full bg-white"></iframe>` : `<div class="p-4 flex justify-center"><div class="w-[300px]">${App.mockPage(d.tipo, [], { highlight: false, cls: 'w-full min-h-[380px] p-5' })}</div></div>`}</div>
       <div class="bg-wr-bg text-wr-tx text-xs p-3 mb-4 flex gap-2"><span class="ms text-[16px]">info</span>${esc(d.detalle || 'Confirme que el tipo y los datos son correctos.')}</div>
       <div class="space-y-3"><div><label class="block text-xs text-cg-70 mb-1">Tipo de documento</label><select id="rv-tipo" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${App.tiposActivos().map(t => `<option value="${t.key}" ${t.key === d.tipo ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></div>
-      ${Object.entries(d.datos || {}).map(([k, v]) => `<div><label class="block text-xs text-cg-70 mb-1">${esc(k)}</label><input data-k="${esc(k)}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(v)}"/></div>`).join('')}</div>`,
+      ${Object.entries(d.datos || {}).filter(([k]) => !/^cédula del (hijo|cónyuge)$/i.test(k) && !(d.tipo === 'matrimonio' && k === 'Fecha')).map(([k, v]) => `<div><label class="block text-xs text-cg-70 mb-1">${esc(k)}</label><input data-k="${esc(k)}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(v)}"/></div>`).join('')}</div>`,
       `<button id="rv-del" class="h-10 px-4 bg-white text-er-tx hover:bg-er-bg text-sm mr-auto">Descartar</button><button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rv-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Confirmar</button>`);
     ov.querySelector('#rv-ok').onclick = async () => {
-      const datos = {}; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim());
+      const datos = { ...(d.datos || {}) }; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim()); // conserva lo que no se muestra
       const nac = Object.entries(datos).find(([k]) => /nacimiento/i.test(k));
       try {
         const r = await App.validarDoc(d.id, { tipo: ov.querySelector('#rv-tipo').value, datos, fecha_nacimiento: nac && d.familiar_id ? nac[1] : null });

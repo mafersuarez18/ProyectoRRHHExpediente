@@ -712,3 +712,45 @@ def test_hojas_seguidas_de_la_misma_persona_se_unen(client):
     filas = {x["id"]: x for x in client.get("/api/empleados/IBM-0355/acciones").json() if x["anio"] == 2020}
     assert set(filas) == {aid, cid}
     assert filas[aid]["pagina"] == 3 and filas[aid]["pagina_fin"] == 6 and filas[aid]["pag"].startswith("págs. 3–6")
+
+
+def test_reverso_en_blanco_no_corta_el_documento(client):
+    """Escaneo por las dos caras: la hoja en blanco entre dos partes de un contrato no lo parte en dos,
+    pero un papel distinto después de un reverso en blanco no se pega al documento anterior."""
+    from app.db import SessionLocal
+    from app.models import TipoDocumento
+    from app.services.clasificador import clasificar
+    from app.services.completitud import tipo_dict
+    with SessionLocal() as db:
+        tipos = [tipo_dict(t) for t in db.query(TipoDocumento).filter_by(activo=True)]
+    for t in tipos:
+        t["palabras_clave"], t["campos"] = t["keywords"], t["extraer"]
+    relleno = " Clausula del acuerdo entre las partes." * 20
+    paginas = [
+        {"n": 1, "texto": "CONTRATO DE TRABAJO A TIEMPO INDETERMINADO Entre IBM DE VENEZUELA, S.A. y el contratado" + relleno},
+        {"n": 2, "texto": "", "en_blanco": True},
+        {"n": 3, "texto": "que en la ejecucion del presente contrato las partes acuerdan" + relleno},
+        {"n": 4, "texto": "", "en_blanco": True},
+        {"n": 5, "texto": "Manuel Gonzalez / Venezuela / IBM cc 24/07/2006 Asunto: reunion" + relleno},
+    ]
+    grupos = [(g["tipo"], g["pages"]) for g in clasificar(paginas, tipos)]
+    assert ("contrato", [1, 3]) in grupos
+    assert (None, [5]) in grupos
+
+
+def test_cedula_propia_de_empleado_registrado_sin_cedula():
+    """Empleado sin cédula en la ficha: su carnet es el que trae su nombre o, si no se leyó ninguno, el único sin nombre."""
+    from types import SimpleNamespace as N
+    from app.services.cargas import cedula_propia
+    emp = N(nombre="Wilmer Antonio Rojas Pérez")
+    paginas = [{"n": 1, "texto": "V-5.876.755 REPUBLICA BOLIVARIANA", "carnet": {}},
+               {"n": 2, "texto": "V-5.310.152 REPUBLICA BOLIVARIANA", "carnet": {"nombres": "JOSE MANUEL", "apellidos": "MENDOZA MURILLO"}}]
+    grupos = [{"tipo": "cedula", "pages": [1]}, {"tipo": "cedula", "pages": [2]}]
+    assert cedula_propia(grupos, paginas, emp, []) == "V-5.876.755" and grupos[0].get("propia") and not grupos[1].get("propia")
+    # el que trae su nombre manda
+    grupos = [{"tipo": "cedula", "pages": [1]}, {"tipo": "cedula", "pages": [2]}]
+    assert cedula_propia(grupos, paginas, N(nombre="José Manuel Mendoza Murillo"), []) == "V-5.310.152"
+    # dos carnets sin nombre: no se adivina
+    paginas[1]["carnet"] = {}
+    paginas[1]["texto"] = "V-5.310.152"
+    assert cedula_propia([{"tipo": "cedula", "pages": [1]}, {"tipo": "cedula", "pages": [2]}], paginas, emp, []) == ""

@@ -6,7 +6,7 @@ siempre deja dicho en la nota qué se completó y de dónde salió, para que la 
 import re
 from datetime import date, timedelta
 
-from .clasificador import cedulas, fechas, normalizar, similitud
+from .clasificador import cedulas, fechas, no_se_pide, normalizar, similitud
 
 PARENTESCOS = {"hijo": "hijo", "hija": "hijo", "hijo(a)": "hijo", "esposo": "conyuge", "esposa": "conyuge", "conyuge": "conyuge",
                "concubino": "conyuge", "concubina": "conyuge", "madre": "otro", "padre": "otro", "mama": "otro", "papa": "otro",
@@ -256,10 +256,13 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
                 poner("Cargo", emp.cargo, "ficha del empleado")
         elif g["tipo"] == "cedula":
             leidas = set(cedulas(texto))
-            if emp and (g.get("manual") or leidas <= {emp.cedula}):  # es la suya: sus datos ya están en la ficha
+            if emp and (g.get("manual") or g.get("propia") or (emp.cedula and leidas <= {emp.cedula})):  # es la suya: sus datos ya están en la ficha
                 for campo, valor in (("Nombre", emp.nombre), ("Cédula", emp.cedula)):
                     if campo in campos and valor:
                         campos[campo][1] = valor
+                if not emp.cedula:
+                    puestos.append("Nombre (ficha del empleado)")
+                    dudas.append("el empleado no tiene cédula en su ficha: al confirmar se le guarda la de este carnet")
                 if emp.cedula and leidas and emp.cedula not in leidas:
                     dudas.append(f"en la imagen se lee {', '.join(sorted(leidas))}, distinta a la de la ficha")
             else:
@@ -321,7 +324,7 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             if len(candidatos) == 1:
                 poner("Fecha de nacimiento", candidatos[0]["nacimiento"], "seguro de vida")
 
-        vacios = [c for c, f in campos.items() if not f[1] and not (c == "Fecha de fin" and sin_fin)]
+        vacios = [c for c, f in campos.items() if not f[1] and not (c == "Fecha de fin" and sin_fin) and not no_se_pide(g["tipo"], c)]
         nota = g["nota"]
         if nota.startswith("No se pudo leer"):
             nota = f"No se pudo leer: {', '.join(vacios)}." if vacios else ""

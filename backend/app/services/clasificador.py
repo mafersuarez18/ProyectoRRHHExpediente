@@ -181,6 +181,15 @@ def extraer_campo(texto: str, campo: str, cedula_empleado: str = "") -> str:
     return valor[:160]
 
 
+# Datos que se leen por dentro (para reconocer al hijo o al cónyuge) pero no se piden en pantalla:
+# de los hijos solo interesan nombre y fecha de nacimiento; del cónyuge, solo el nombre.
+NO_SE_PIDEN = {"Cédula del hijo", "Cédula del cónyuge"}
+
+
+def no_se_pide(tipo: str | None, campo: str) -> bool:
+    return campo in NO_SE_PIDEN or (tipo == "matrimonio" and campo == "Fecha")
+
+
 def extraer_datos(texto: str, campos: list[str], cedula_empleado: str = "") -> list[list[str]]:
     return [[c, extraer_campo(texto, c, cedula_empleado)] for c in campos]
 
@@ -195,7 +204,15 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     """paginas: [{n, texto, etiqueta}] → grupos propuestos (documentos)."""
     grupos: list[dict] = []
     actual = None
+    tras_blanco = False
     for p in paginas:
+        if p.get("en_blanco"):
+            # reverso vacío de un escaneo por las dos caras: se aparta (luego se descarta solo) sin cortar el
+            # documento que venía, así la hoja siguiente sigue siendo parte de él (contrato en págs. 1, 3 y 4)
+            grupos.append({"tipo": None, "pages": [p["n"]], "conf": 0, "palabras": [], "nota": "", "_texto": ""})
+            tras_blanco = True
+            continue
+        despues_de_blanco, tras_blanco = tras_blanco, False
         ranking = puntuar(p["texto"], tipos)
         carnet = next((t for t in tipos if t["key"] == "cedula"), None)
         if carnet and p.get("es_cedula"):
@@ -235,6 +252,10 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
             # una hoja casi vacía después de hojas llenas (un carnet, una foto) no es continuación: mejor que alguien diga qué es
             llenas = actual and len(actual["_texto"]) / len(actual["pages"]) >= HOJA_LLENA
             suelta = llenas and len(p["texto"].strip()) < HOJA_SUELTA
+            # tras un reverso en blanco solo sigue el documento anterior si la hoja arranca a mitad de frase
+            # ("que en la ejecución del presente contrato…"); si no, es otro papel (un correo, una nota)
+            if despues_de_blanco and not re.match(r"[^A-Za-zÁÉÍÓÚÑáéíóúñ]*[a-záéíóúñ]", p["texto"]):
+                suelta = True
             if not suelta and actual and actual["tipo"] and len(actual["pages"]) < max_paginas(
                     next(t["paginas"] for t in tipos if t["key"] == actual["tipo"])):
                 actual["pages"].append(p["n"])  # continuación del documento anterior
@@ -253,7 +274,7 @@ def clasificar(paginas: list[dict], tipos: list[dict], cedula_empleado: str = ""
     for i, g in enumerate(grupos, 1):
         tipo = por_key.get(g["tipo"])
         campos = extraer_datos(g["_texto"], tipo["campos"], cedula_empleado) if tipo else []
-        vacios = [c for c, v in campos if not v and c not in ("Cargo", "Fecha de fin")]
+        vacios = [c for c, v in campos if not v and c not in ("Cargo", "Fecha de fin") and not no_se_pide(g["tipo"], c)]
         if vacios and g["conf"] >= 90:
             g["conf"] = 85
         if vacios and not g["nota"]:

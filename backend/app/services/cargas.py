@@ -86,6 +86,34 @@ def revisar_cedulas_ajenas(grupos: list[dict], paginas: list[dict], cedula_emp: 
                  nota=f"Cédula {ci}: no es la del empleado ({cedula_emp}). Parece de un hijo(a); confirme a cuál corresponde.")
 
 
+def cedula_propia(grupos: list[dict], paginas: list[dict], emp, familiares) -> str:
+    """Empleado registrado sin cédula: el carnet que es suyo (lo marca con g["propia"]) y su número, o "".
+    Es suyo el que trae su mismo nombre; si en ninguno se leyó el nombre, el único que no es claramente de otra
+    persona (nombre leído distinto) ni de un familiar ya registrado."""
+    from .autollenado import mismo_nombre
+    de_familia = {f.cedula for f in familiares if f.cedula}
+    candidatos = []
+    for g in grupos:
+        if g["tipo"] != "cedula":
+            continue
+        texto = "\n".join(paginas[n - 1].get("texto", "") for n in g["pages"])
+        carnet = next((paginas[n - 1]["carnet"] for n in g["pages"] if paginas[n - 1].get("carnet")), {})
+        ci = next((c for c in cedulas(texto) if c not in de_familia), "")
+        if not ci:
+            continue
+        nombre = f"{carnet.get('nombres', '')} {carnet.get('apellidos', '')}".strip() or nombre_en_cedula(texto)
+        candidatos.append((g, ci, mismo_nombre(nombre, emp.nombre) if nombre else None))
+    elegido = next((c for c in candidatos if c[2] is not None and c[2] >= 0.6), None)
+    if elegido is None:
+        sin_nombre = [c for c in candidatos if c[2] is None]
+        if len(sin_nombre) == 1:
+            elegido = sin_nombre[0]
+    if elegido is None:
+        return ""
+    elegido[0]["propia"] = True
+    return elegido[1]
+
+
 def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
     """Clasifica las páginas ya leídas. Si la carga todavía no tiene empleado, no puede vincular familiares."""
     emp = db.get(Empleado, carga.empleado_id) if carga.empleado_id else None
@@ -95,6 +123,8 @@ def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
     cedula = emp.cedula if emp else ""
     fams = list(emp.familiares) if emp else []
     grupos = clasificar(paginas, tipos, cedula)
+    if emp and not cedula:  # registrado sin cédula: se deduce cuál de los carnets es el suyo
+        cedula = cedula_propia(grupos, paginas, emp, fams)
     revisar_cedulas_ajenas(grupos, paginas, cedula, [{"id": f.id, "parentesco": f.parentesco, "nombre": f.nombre, "cedula": f.cedula} for f in fams],
                            next((t for t in tipos if t["regla"] == "por_hijo"), None), next((t for t in tipos if t["key"] == CEDULA_CONYUGE), None))
     completar(grupos, paginas, emp)
@@ -326,6 +356,17 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
                 emp.fecha_ingreso = _fecha_iso(datos.get("Fecha de inicio", ""))
             if not emp.cargo:
                 emp.cargo = (datos.get("Cargo") or "").strip()[:120]
+        if confirmado and tipo.key == "cedula" and not emp.cedula:  # registrado sin cédula: se completa con la de su carnet
+            ci = formato_cedula(next((v for k, v in datos.items() if k.lower().startswith(("cédula", "cedula"))), ""))
+            if ci and not db.query(Empleado).filter(Empleado.cedula == ci, Empleado.id != emp.id).first():
+                emp.cedula = ci
+                db.flush()
+                from ..routers.bonos import asignar_relacionados
+                from ..security import registrar
+                from .bonos import unir_contiguos
+                asignar_relacionados(db, emp)
+                unir_contiguos(db, emp.id)
+                registrar(db, usuario, "empleado", f"Se completó la cédula {ci} desde su carnet (carga {carga.id})", emp.id)
         if confirmado and (tipo.regla == "casado" or tipo.key == CEDULA_CONYUGE):
             aplicar_conyuge(db, emp, datos, completar=tipo.key == CEDULA_CONYUGE)
 

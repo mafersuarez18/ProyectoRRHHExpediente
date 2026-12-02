@@ -153,7 +153,10 @@ App.ready(async D => {
   const esHijo = k => (App.tipo(k) || {}).regla === 'por_hijo';
   const dato = (d, k) => ((Array.isArray(d.fields) ? d.fields.find(f => f[0] === k) : [k, (d.datos || {})[k]]) || [, ''])[1] || '';
   const determinado = d => { const t = dato(d, 'Tipo de contrato'); return /determinado/i.test(t) && !/indeterminado/i.test(t); };
-  const oculto = (g, c) => g.tipo === 'contrato' && c === 'Fecha de fin' && !determinado(g); // los indeterminados no vencen
+  // los indeterminados no vencen; de los hijos solo se piden nombre y nacimiento, y del cónyuge solo el nombre
+  // (las cédulas se leen igual por dentro para reconocerlos, pero no se muestran ni se piden)
+  const oculto = (g, c) => (g.tipo === 'contrato' && c === 'Fecha de fin' && !determinado(g))
+    || /^cédula del (hijo|cónyuge)$/i.test(c) || (g.tipo === 'matrimonio' && c === 'Fecha');
   /** Lo que ya hay en el expediente para ese mismo documento */
   // mismo documento anual: misma fecha o, si solo se sabe el año, del mismo año y sin fecha
   const mismaFecha = (r, v) => /^\d{4}$/.test((v || '').trim()) ? !r.fecha && r.anio === +v.trim() : !!r.fecha && r.fecha === App.fromDMY(v);
@@ -217,8 +220,8 @@ App.ready(async D => {
     g.fields.forEach(f => { const v = /nombre/i.test(f[0]) ? h.nombre : /nacimiento/i.test(f[0]) ? h.nac : /cédula/i.test(f[0]) ? h.ci : ''; if (v && (pisar || !f[1].trim())) f[1] = v; });
   }
   const kidSelect = g => `<div class="sm:col-span-2"><label class="block text-[11px] text-cg-70 mb-1">¿De qué hijo(a) es?</label><select data-fam="${g.id}" class="w-full h-8 px-2 bg-white text-sm">
-    ${e.hijos.length ? `<optgroup label="Hijos registrados">${e.hijos.map(h => `<option value="${h.id}" ${g.familiar_id === h.id ? 'selected' : ''}>${esc(h.nombre)}${h.ci ? ' · ' + esc(h.ci) : ''}</option>`).join('')}</optgroup>` : ''}
-    ${SEG.length ? `<optgroup label="Del seguro de vida (se registra al confirmar)">${SEG.map((h, i) => `<option value="s${i}" ${!g.familiar_id && g.seg === i ? 'selected' : ''}>${esc(h.nombre)}${h.ci ? ' · ' + esc(h.ci) : ''}${h.nac ? ' · ' + h.nac : ''}</option>`).join('')}</optgroup>` : ''}
+    ${e.hijos.length ? `<optgroup label="Hijos registrados">${e.hijos.map(h => `<option value="${h.id}" ${g.familiar_id === h.id ? 'selected' : ''}>${esc(h.nombre)}${h.nac ? ' · ' + App.fmt(String(h.nac).slice(0, 10)) : ''}</option>`).join('')}</optgroup>` : ''}
+    ${SEG.length ? `<optgroup label="Del seguro de vida (se registra al confirmar)">${SEG.map((h, i) => `<option value="s${i}" ${!g.familiar_id && g.seg === i ? 'selected' : ''}>${esc(h.nombre)}${h.nac ? ' · ' + h.nac : ''}</option>`).join('')}</optgroup>` : ''}
     <option value="" ${g.familiar_id || (g.seg ?? -1) >= 0 ? '' : 'selected'}>Otro hijo(a) nuevo (se registra con estos datos)</option></select></div>`;
 
   // Separar o mover la página que se está viendo
@@ -234,6 +237,8 @@ App.ready(async D => {
   let nuevos = 0;
   const quitar = (g, ps) => { g.pages = g.pages.filter(p => !ps.includes(p)); if (!g.pages.length) G.splice(G.indexOf(g), 1); };
   const ordenar = () => G.sort((a, b) => a.pages[0] - b.pages[0]);
+  // el documento anterior (saltando hojas descartadas, p. ej. reversos en blanco) si es del mismo tipo: se puede unir
+  const anteriorIgual = g => { if (!g.tipo || g.discarded || esHijo(g.tipo)) return null; const i = G.indexOf(g); for (let k = i - 1; k >= 0; k--) { if (G[k].discarded) continue; return G[k].tipo === g.tipo ? G[k] : null; } return null; };
   const proponer = async g => { // llena los campos vacíos de un documento armado a mano
     const tipo = g.tipo;
     try {
@@ -259,11 +264,12 @@ App.ready(async D => {
           ${faltantes.length ? `<div class="mt-2 text-xs text-cg-70 flex gap-1.5"><span class="ms text-[15px] text-ib-60">lightbulb</span><span>Al expediente le falta: <strong>${faltantes.map(t => esc(t.nombre)).join(', ')}</strong>. ¿Es alguno de esos?</span></div>` : ''}</div>` : ''}
         ${deFicha(g) && !g.discarded ? `<div class="text-xs bg-cg-10 p-3 flex items-center gap-1.5"><span class="ms text-[15px] text-ib-60">badge</span><span>De la ficha: <strong>${esc(e.nombre)}</strong> · <span class="mono">${esc(e.ci)}</span></span></div>` : ''}
         ${repetidoBox(g)}
-        ${g.fields.length && !g.discarded && !deFicha(g) ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => oculto(g, f[0]) ? '' : `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.length % 2 && i === 0) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label>${f[0] === 'Tipo de contrato' ? `<select data-f="${g.id}|${i}" data-tc class="w-full h-8 px-2 bg-white text-sm border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}">${['', ...new Set(['Tiempo indeterminado', 'Tiempo determinado', f[1]].filter(Boolean))].map(o => `<option value="${esc(o)}" ${o === f[1] ? 'selected' : ''}>${o ? esc(o) : 'Elegir…'}</option>`).join('')}</select>` : `<input ${g.tipo === 'bonos' && /^tipo/i.test(f[0]) ? 'list="tipos-bono"' : ''} data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? (ANUAL[g.tipo] ? 'Año (aaaa) o fecha (dd/mm/aaaa)' : 'dd/mm/aaaa') : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/>`}</div>`).join('')}
+        ${g.fields.length && !g.discarded && !deFicha(g) ? `<div class="grid sm:grid-cols-2 gap-3 bg-cg-10 p-3">${g.fields.map((f, i) => oculto(g, f[0]) ? '' : `<div class="${/^(beneficiario|familiar directo)/i.test(f[0]) || (g.fields.filter(x => !oculto(g, x[0])).length % 2 && f === g.fields.find(x => !oculto(g, x[0]))) ? 'sm:col-span-2' : ''}"><label class="block text-[11px] text-cg-70 mb-1">${esc(f[0])}</label>${f[0] === 'Tipo de contrato' ? `<select data-f="${g.id}|${i}" data-tc class="w-full h-8 px-2 bg-white text-sm border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}">${['', ...new Set(['Tiempo indeterminado', 'Tiempo determinado', f[1]].filter(Boolean))].map(o => `<option value="${esc(o)}" ${o === f[1] ? 'selected' : ''}>${o ? esc(o) : 'Elegir…'}</option>`).join('')}</select>` : `<input ${g.tipo === 'bonos' && /^tipo/i.test(f[0]) ? 'list="tipos-bono"' : ''} data-f="${g.id}|${i}" value="${esc(f[1])}" placeholder="${/fecha/i.test(f[0]) ? (ANUAL[g.tipo] ? 'Año (aaaa) o fecha (dd/mm/aaaa)' : 'dd/mm/aaaa') : 'No se pudo leer, escríbalo'}" class="w-full h-8 px-2 bg-white text-sm ${/fecha|cédula/i.test(f[0]) ? 'mono' : ''} border-b-2 ${g.ok ? 'border-cg-30' : 'border-ib-60'}"/>`}</div>`).join('')}
           ${esHijo(g.tipo) ? kidSelect(g) + `<div class="sm:col-span-2 text-xs bg-ib-10 p-2" data-kid="${g.id}">${kidInfo(g)}</div>` : ''}</div>` : ''}
         ${g.tipo === 'vida' && !g.discarded && !g.ok ? `<button data-addb="${g.id}" class="text-xs text-ib-60 hover:underline flex items-center gap-1"><span class="ms text-[15px]">add</span>Agregar beneficiario</button>` : ''}
         ${g.palabras && g.palabras.length && !g.discarded ? `<div class="text-[11px] text-cg-60">Palabras clave encontradas: ${g.palabras.map(p => `<span class="mono bg-cg-10 px-1">${esc(p)}</span>`).join(' ')}</div>` : ''}
         ${g.nota && !g.ok ? `<div class="text-xs text-wr-tx flex items-center gap-1.5"><span class="ms text-[15px]">warning</span>${esc(g.nota)}</div>` : ''}
+        ${anteriorIgual(g) ? `<button data-unir="${g.id}" class="w-full text-left text-xs bg-ib-10 text-ib-80 hover:bg-ib-20 px-3 py-2 flex items-center gap-1.5"><span class="ms text-[16px]">merge</span>¿Es la continuación? Unir con ${esc(anteriorIgual(g).label)} (${range(anteriorIgual(g))})</button>` : ''}
         ${g.tipo && !g.discarded ? `<div class="flex items-center justify-between gap-2"><select data-type="${g.id}" class="h-8 px-2 bg-transparent text-xs text-cg-70 hover:bg-cg-10 max-w-[60%]" title="Cambiar tipo">${opts(g.tipo)}</select>${g.ok ? `<button data-undo="${g.id}" class="text-xs text-cg-60 hover:text-ib-60">Editar</button>` : `<button data-ok="${g.id}" class="h-8 px-4 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold flex items-center gap-1"><span class="ms text-[15px]">check</span>${esHijo(g.tipo) ? 'Confirmar hijo y fecha' : 'Confirmar'}</button>`}</div>` : ''}
         ${g.discarded ? `<button data-restore="${g.id}" class="text-xs text-ib-60 hover:underline">Restaurar página</button>` : ''}
       </div></div>`;
@@ -349,6 +355,13 @@ App.ready(async D => {
       if (ANUAL[g.tipo] && !App.anioOFecha((g.fields.find(f => /fecha/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba el año (aaaa) o la fecha (dd/mm/aaaa)', 'wr', `Con eso se sabe a qué año de ${ANUAL[g.tipo]} pertenece.`); return; }
       if (g.tipo === 'bonos' && !tipoBono(g).trim()) { App.toast('Escriba el tipo de bono', 'wr', `Por ejemplo: ${D.tiposBono[0]}.`); return; }
       g.ok = true; App.toast(esHijo(g.tipo) ? 'Hijo confirmado' : 'Documento confirmado', 'ok', vacio ? `Ojo: «${vacio[0]}» quedó vacío.` : g.label); render(); return;
+    }
+    const un2 = ev.target.closest('[data-unir]'); if (un2) {
+      const g = G.find(x => x.id === un2.dataset.unir), a = anteriorIgual(g); if (!a) return;
+      a.pages = [...a.pages, ...g.pages].sort((x, y) => x - y);
+      g.fields.forEach(([c, v]) => { const f = a.fields.find(x => x[0] === c); if (f && !f[1].trim() && v.trim()) f[1] = v; }); // lo que solo se leyó en la otra parte
+      a.ok = false; G.splice(G.indexOf(g), 1); sel = { g: a.id, p: sel.p };
+      App.toast('Páginas unidas', 'ok', `${a.label}: ${range(a)}`); render(); return;
     }
     const ab = ev.target.closest('[data-addb]'); if (ab) { const g = G.find(x => x.id === ab.dataset.addb), n = g.fields.filter(f => /^Beneficiario \d/.test(f[0])).length; const k = g.fields.findIndex(f => f[0] === 'Beneficiarios'); if (k >= 0 && !g.fields[k][1].trim()) g.fields.splice(k, 1); const at = g.fields.reduce((a, f, i) => /^Beneficiario/.test(f[0]) ? i + 1 : a, 0); g.fields.splice(at, 0, [`Beneficiario ${n + 1}`, '']); render(); return; }
     const sp = ev.target.closest('[data-sep]'); if (sp) {
