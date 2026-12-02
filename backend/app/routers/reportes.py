@@ -49,9 +49,9 @@ def _edad(nac: date, hoy: date) -> int:
 
 def _cumple21(nac: date) -> date:
     try:
-        return nac.replace(year=nac.year + 21)
+        return nac.replace(year=nac.year + 23)
     except ValueError:  # 29 de febrero
-        return nac.replace(year=nac.year + 21, day=28)
+        return nac.replace(year=nac.year + 23, day=28)
 
 
 @router.get("/indicadores.xlsx")
@@ -67,7 +67,7 @@ def indicadores(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actu
             nac = date.fromisoformat(h["nac"])
             c21, edad = _cumple21(nac), _edad(nac, hoy)
             dias = (c21 - hoy).days
-            estado = "21 años o más" if edad >= 21 else f"Cumple 21 en {dias} días" if dias <= 90 else "Menor de 21"
+            estado = "23 años o más" if edad >= 23 else f"Cumple 23 en {dias} días" if dias <= 90 else "Menor de 23"
             filas.append([e.id, e.nombre, h["nombre"], nac.strftime("%d/%m/%Y"), edad, c21.strftime("%d/%m/%Y"), estado, ESTADO[h["doc"]]])
-    data = excel.libro("Hijos y seguro", ["N° empleado", "Empleado", "Hijo(a)", "Nacimiento", "Edad", "Cumple 21", "Estado seguro", "Partida/CI"], filas)
+    data = excel.libro("Hijos y seguro", ["N° empleado", "Empleado", "Hijo(a)", "Nacimiento", "Edad", "Cumple 23", "Estado seguro", "Partida/CI"], filas)
     return _descarga(data, f"indicadores_seguro_{hoy:%Y%m%d}.xlsx")

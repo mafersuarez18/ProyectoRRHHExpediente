@@ -138,8 +138,9 @@ def unir_contiguos(db, empleado_id: str | None = None) -> int:
         if empleado_id:
             q = q.filter(Registro.empleado_id == empleado_id)
         previo = None
-        for r in q.order_by(Registro.empleado_id, Registro.lote_id, Registro.tipo, Registro.pagina).all():
-            mismo = previo is not None and (previo.empleado_id, previo.lote_id, previo.tipo, previo.fecha) == (r.empleado_id, r.lote_id, r.tipo, r.fecha)
+        for r in q.order_by(Registro.empleado_id, Registro.lote_id, Registro.tipo, Registro.anio, Registro.pagina).all():
+            clave = lambda x: (x.empleado_id, x.lote_id, x.tipo, x.anio, x.fecha)  # un mismo PDF puede cubrir varios años
+            mismo = previo is not None and clave(previo) == clave(r)
             if mismo and r.pagina <= (previo.pagina_fin or previo.pagina) + 1:
                 previo.pagina_fin = max(previo.pagina_fin or previo.pagina, r.pagina_fin or r.pagina)
                 datos = dict(previo.datos or {})

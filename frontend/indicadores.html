@@ -19,7 +19,7 @@
 
   <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
     <div class="xl:col-span-4 bg-white p-6 anim"><h2 class="font-semibold mb-1">Hijos por condición</h2><p class="text-xs text-cg-70 mb-4">Haz clic en un segmento para filtrar la tabla.</p><div class="flex items-center gap-6" id="donut"></div></div>
-    <div class="xl:col-span-8 bg-white p-6 anim"><h2 class="font-semibold mb-1">Línea de tiempo · próximos 90 días</h2><p class="text-xs text-cg-70 mb-6">Cada punto es un hijo que cumple 21 años. Pasa el cursor para ver el detalle.</p><div id="tl" class="relative h-28"></div></div>
+    <div class="xl:col-span-8 bg-white p-6 anim"><h2 class="font-semibold mb-1">Línea de tiempo · próximos 90 días</h2><p class="text-xs text-cg-70 mb-6">Cada punto es un hijo que cumple 23 años. Pasa el cursor para ver el detalle.</p><div id="tl" class="relative h-28"></div></div>
   </section>
 
   <section class="bg-white anim">
@@ -27,11 +27,11 @@
       <div class="flex bg-cg-10 p-0.5" id="seg"></div>
       <div class="relative w-full sm:w-72"><span class="ms absolute left-2.5 top-2 text-cg-50 text-[18px]">search</span><input id="q" class="w-full h-9 pl-9 pr-3 bg-cg-10 text-sm" placeholder="Buscar empleado o hijo"/></div>
     </div>
-    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[900px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-4">Empleado</th><th class="px-4">Hijo(a)</th><th class="px-4">Nacimiento</th><th class="px-4">Edad</th><th class="px-4">Cumple 21</th><th class="px-4">Condición en el seguro</th><th class="px-4">Documento</th></tr></thead><tbody id="tb" class="divide-y divide-cg-20"></tbody></table></div>
+    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[900px]"><thead><tr class="bg-cg-20/70 text-[11px] uppercase tracking-wider h-10 text-left"><th class="px-4">Empleado</th><th class="px-4">Hijo(a)</th><th class="px-4">Nacimiento</th><th class="px-4">Edad</th><th class="px-4">Cumple 23</th><th class="px-4">Condición en el seguro</th><th class="px-4">Documento</th></tr></thead><tbody id="tb" class="divide-y divide-cg-20"></tbody></table></div>
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=8"></script>
+<script src="assets/shell.js?v=9"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id);
@@ -42,12 +42,12 @@ App.ready(async D => {
   const empMen = new Set(K.filter(k => k.s !== 'mayor').map(k => k.e.id)).size, empMay = new Set(K.filter(k => k.s === 'mayor').map(k => k.e.id)).size;
   const p30 = K.filter(k => k.s === 'pronto' && k.d <= 30).length, p60 = K.filter(k => k.s === 'pronto' && k.d <= 60).length, p90 = K.filter(k => k.s === 'pronto').length;
   const kpi = (l, v, sub, c, icon) => `<div class="anim bg-white p-5 relative"><div class="flex justify-between"><div class="text-[11px] uppercase tracking-wider text-cg-70">${l}</div><span class="ms" style="color:${c}">${icon}</span></div><div class="text-[40px] font-light leading-tight" data-count="${v}">0</div><div class="text-xs text-cg-70">${sub}</div><div class="absolute bottom-0 inset-x-0 h-[3px]" style="background:${c}"></div></div>`;
-  $('kpis').innerHTML = kpi('Empleados con hijos menores de 21', empMen, 'Cobertura vigente por edad', '#24a148', 'verified') + kpi('Empleados con hijos de 21 o más', empMay, 'Revisar condición en la póliza', '#6f6f6f', 'person') +
-    `<div class="anim bg-white p-5 relative"><div class="flex justify-between"><div class="text-[11px] uppercase tracking-wider text-cg-70">Cumplen 21 años</div><span class="ms text-er">schedule</span></div><div class="grid grid-cols-3 mt-2 divide-x divide-cg-20">${[[p30, '30 días', '#da1e28'], [p60, '60 días', '#8a6100'], [p90, '90 días', '#0f62fe']].map(x => `<div class="text-center"><div class="text-[32px] font-light" style="color:${x[2]}" data-count="${x[0]}">0</div><div class="text-[11px] text-cg-60">≤ ${x[1]}</div></div>`).join('')}</div><div class="absolute bottom-0 inset-x-0 h-[3px] bg-er"></div></div>` +
+  $('kpis').innerHTML = kpi('Empleados con hijos menores de 23', empMen, 'Cobertura vigente por edad', '#24a148', 'verified') + kpi('Empleados con hijos de 23 o más', empMay, 'Revisar condición en la póliza', '#6f6f6f', 'person') +
+    `<div class="anim bg-white p-5 relative"><div class="flex justify-between"><div class="text-[11px] uppercase tracking-wider text-cg-70">Cumplen 23 años</div><span class="ms text-er">schedule</span></div><div class="grid grid-cols-3 mt-2 divide-x divide-cg-20">${[[p30, '30 días', '#da1e28'], [p60, '60 días', '#8a6100'], [p90, '90 días', '#0f62fe']].map(x => `<div class="text-center"><div class="text-[32px] font-light" style="color:${x[2]}" data-count="${x[0]}">0</div><div class="text-[11px] text-cg-60">≤ ${x[1]}</div></div>`).join('')}</div><div class="absolute bottom-0 inset-x-0 h-[3px] bg-er"></div></div>` +
     kpi('Hijos registrados', TODOS.length, sinFecha.length ? `<span class="text-er-tx">${sinFecha.length} sin fecha de nacimiento</span>` : 'De empleados activos', '#0f62fe', 'family_restroom');
 
   /* Dona */
-  const seg = [['menor', 'Menores de 21', '#24a148', K.filter(k => k.s === 'menor').length], ['pronto', 'Cumplen 21 en ≤ 90 días', '#f1c21b', p90], ['mayor', '21 años o más', '#8d8d8d', K.filter(k => k.s === 'mayor').length]];
+  const seg = [['menor', 'Menores de 23', '#24a148', K.filter(k => k.s === 'menor').length], ['pronto', 'Cumplen 23 en ≤ 90 días', '#f1c21b', p90], ['mayor', '23 años o más', '#8d8d8d', K.filter(k => k.s === 'mayor').length]];
   const R = 60, C = 2 * Math.PI * R; let off = 0;
   $('donut').innerHTML = `<svg width="170" height="170" viewBox="0 0 170 170" class="-rotate-90 shrink-0">${seg.map(s => { const len = K.length ? s[3] / K.length * C : 0, el = `<circle data-s="${s[0]}" cx="85" cy="85" r="${R}" fill="none" stroke="${s[2]}" stroke-width="22" stroke-dasharray="0 ${C}" data-len="${len}" data-off="${-off}" class="cursor-pointer hover:opacity-80" style="transition:stroke-dasharray 1s var(--ease)"/>`; off += len; return el; }).join('')}</svg>
     <div class="space-y-3">${seg.map(s => `<button data-s="${s[0]}" class="flex items-center gap-3 text-left hover:bg-cg-10 p-1 -m-1"><span class="w-3 h-3" style="background:${s[2]}"></span><span class="text-sm flex-1">${s[1]}</span><span class="mono font-semibold">${s[3]}</span></button>`).join('')}<div class="text-xs text-cg-60 pt-2 border-t border-cg-20">Total: <strong>${K.length}</strong> hijos</div></div>`;

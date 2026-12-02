@@ -130,7 +130,7 @@ def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usu
         clave = d.tipo_key
         tipo_reg = tipo_anual(d.datos, clave)
         if not tipo_reg:
-            raise HTTPException(400, "Indique el tipo de bono del recibo (p. ej. Bono vacacional)")
+            raise HTTPException(400, "Indique el tipo de bono del recibo (Bono no salarial)")
         ruta = STORAGE_DIR / d.archivo if d.archivo else None
         paginas = [(ruta, i) for i in range(pdf.contar_paginas(ruta))] if ruta and ruta.exists() else []
         for vieja in viejos:

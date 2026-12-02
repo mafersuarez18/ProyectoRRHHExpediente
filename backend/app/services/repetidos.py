@@ -38,15 +38,20 @@ def vigentes(db, emp_id: str, tipo: str | None, familiar_id: int | None, carga_i
             if d.id != doc_id and (d.familiar_id == familiar_id) and (carga_id is None or d.carga_id != carga_id)]
 
 
+def _misma_fecha(q, Registro, fecha):
+    """Con fecha: el de esa fecha. Solo con año: el de ese año que tampoco tiene fecha."""
+    return q.filter_by(anio=fecha, fecha=None) if isinstance(fecha, int) else q.filter(Registro.fecha == fecha)
+
+
 def acciones_iguales(db, emp_id: str, datos: dict) -> list[Accion]:
-    return db.query(Accion).filter_by(empleado_id=emp_id, fecha=fecha_documento(datos)).all()
+    return _misma_fecha(db.query(Accion).filter_by(empleado_id=emp_id), Accion, fecha_documento(datos)).all()
 
 
 def anuales_iguales(db, clave: str, emp_id: str, datos: dict, texto: str = "") -> list:
     """Registros anuales ya guardados que cubren lo mismo: acciones con la misma fecha; bonos con la misma fecha y tipo."""
     if clave == ACCIONES:
         return acciones_iguales(db, emp_id, datos)
-    q = db.query(Bono).filter_by(empleado_id=emp_id, fecha=fecha_documento(datos, BONOS))
+    q = _misma_fecha(db.query(Bono).filter_by(empleado_id=emp_id), Bono, fecha_documento(datos, BONOS))
     tipo = tipo_anual(datos, BONOS, texto)
     return [b for b in q if not tipo or normalizar(b.tipo) == normalizar(tipo)]
 

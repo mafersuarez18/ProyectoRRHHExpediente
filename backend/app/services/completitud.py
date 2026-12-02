@@ -14,6 +14,8 @@ CEDULA_CONYUGE = "cedula_conyuge"
 ACCIONES = "acciones"  # se reconoce en las cargas, pero se guarda por año (tabla acciones), no en el checklist
 BONOS = "bonos"  # igual: los recibos de bono del expediente van al registro anual de bonos
 ANUALES = (ACCIONES, BONOS)
+# Campos que acciones y bonos necesitan siempre para guardarse en su año, aunque en Configuración se hayan quitado
+CAMPOS_ANUALES = {ACCIONES: ["Fecha"], BONOS: ["Tipo de bono", "Fecha"]}
 
 
 def tiene_cedula_conyuge(e: Empleado) -> bool:
@@ -83,9 +85,17 @@ def iso(d: date | None) -> str | None:
     return d.isoformat() if d else None
 
 
+def _campos(t: TipoDocumento) -> list[str]:
+    campos = list(t.campos or [])
+    for c in CAMPOS_ANUALES.get(t.key, []):
+        if not any(x.lower().startswith(c.split()[0].lower()) for x in campos):
+            campos.append(c)
+    return campos
+
+
 def tipo_dict(t: TipoDocumento) -> dict:
     return {"key": t.key, "nombre": t.nombre, "corto": t.corto, "icon": t.icon, "regla": t.regla,
-            "paginas": t.paginas, "keywords": t.palabras_clave or [], "extraer": t.campos or [],
+            "paginas": t.paginas, "keywords": t.palabras_clave or [], "extraer": _campos(t),
             "grupo": t.grupo, "activo": t.activo, "orden": t.orden}
 
 

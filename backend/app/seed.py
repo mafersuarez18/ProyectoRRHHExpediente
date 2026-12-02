@@ -109,12 +109,12 @@ REVISION = {
 }
 DESCONOCIDOS = [("IBM-0482", "PDF 2 · pág. 4", 31), ("IBM-0319", "PDF 1 · pág. 9", 28), ("IBM-0511", "PDF 2 · pág. 3", 35)]
 SIN_ASIGNAR = [
-    (2019, "GONZALES M. RAFAEL", "V-14.301.88?", "Bono vacacional", 41, "IBM-0402", 88),
-    (2020, "YANES CARMEN", "Ilegible", "Bono de fin de año", 12, "IBM-0287", 81),
-    (2023, "M. PEREZ R.", "V-12.345.678", "Bono de productividad", 7, "IBM-0482", 96),
-    (2024, "CASTILLO ANDRES F", "V-19.23O.554", "Bono vacacional", 63, "IBM-0702", 90),
-    (2025, "ROJAS P. DANIELA", "V-20.112.98?", "Bono de fin de año", 19, "IBM-0731", 86),
-    (2025, "ZAMBRANO E.", "Ilegible", "Bono especial", 2, "IBM-0588", 74),
+    (2019, "GONZALES M. RAFAEL", "V-14.301.88?", "Bono no salarial", 41, "IBM-0402", 88),
+    (2020, "YANES CARMEN", "Ilegible", "Bono no salarial", 12, "IBM-0287", 81),
+    (2023, "M. PEREZ R.", "V-12.345.678", "Bono no salarial", 7, "IBM-0482", 96),
+    (2024, "CASTILLO ANDRES F", "V-19.23O.554", "Bono no salarial", 63, "IBM-0702", 90),
+    (2025, "ROJAS P. DANIELA", "V-20.112.98?", "Bono no salarial", 19, "IBM-0731", 86),
+    (2025, "ZAMBRANO E.", "Ilegible", "Bono no salarial", 2, "IBM-0588", 74),
 ]
 
 
@@ -154,34 +154,24 @@ def sembrar_demo(db: Session) -> None:
     for y in range(2018, hoy.year + 1):
         if y == 2021:
             continue
-        for tipo, suf in (("Bono vacacional", ""), ("Bono de fin de año", "_B"), ("Bono de productividad", "_C"), ("Bono especial", "_D")):
-            if tipo == "Bono de fin de año" and y == hoy.year:
-                continue
-            if tipo == "Bono de productividad" and y not in (2019, 2023, 2024, 2025):
-                continue
-            if tipo == "Bono especial" and y != 2025:
-                continue
-            l = LoteBono(anio=y, tipo_bono=tipo, nombre_archivo=f"Bonos_{y}{suf}.pdf", paginas=0, procesadas=0, estado="listo")
-            db.add(l)
-            lotes[(y, tipo)] = l
+        l = LoteBono(anio=y, tipo_bono="Bono no salarial", nombre_archivo=f"Bonos_{y}.pdf", paginas=0, procesadas=0, estado="listo")
+        db.add(l)
+        lotes[(y, "Bono no salarial")] = l
     db.flush()
     for (eid, *_r) in EMPLEADOS:
         e = db.get(Empleado, eid)
         for (y, tipo), l in lotes.items():
-            if y < max(2018, e.fecha_ingreso.year) or (e.estado == "Egresado" and y > 2024) or tipo == "Bono especial":
+            if y < max(2018, e.fecha_ingreso.year) or (e.estado == "Egresado" and y > 2024):
                 continue
-            if tipo == "Bono de productividad" and y not in (2023, 2025):
-                continue
-            mes = {"Bono vacacional": 7, "Bono de fin de año": 12, "Bono de productividad": 3}[tipo]
             pag = (sum(map(ord, eid + str(y))) % 50) + 2
-            db.add(Bono(lote_id=l.id, anio=y, tipo=tipo, fecha=date(y, mes, 15), pagina=pag, empleado_id=eid, nombre_leido=e.nombre,
+            db.add(Bono(lote_id=l.id, anio=y, tipo=tipo, fecha=date(y, 7, 15), pagina=pag, empleado_id=eid, nombre_leido=e.nombre,
                         cedula_leida=e.cedula, coincidencia=100))
     for y, nom, ci, tipo, pag, sug, coin in SIN_ASIGNAR:
         l = lotes.get((y, tipo))
         db.add(Bono(lote_id=l.id if l else None, anio=y, tipo=tipo, pagina=pag, nombre_leido=nom, cedula_leida=ci, sugerido_id=sug, coincidencia=coin))
 
     for dias, accion, det, eid in [(0, "carga", "Subió 2 PDF (15 páginas)", "IBM-0511"), (0, "validacion", "Validó Cédula de identidad", "IBM-0402"),
-                                   (1, "bono", "Subió 1 PDF de Bono vacacional 2026", None), (2, "empleado", "Importó Excel: 3 nuevos, 0 actualizados", None)]:
+                                   (1, "bono", "Subió 1 PDF de Bono no salarial 2026", None), (2, "empleado", "Importó Excel: 3 nuevos, 0 actualizados", None)]:
         db.add(Actividad(usuario="demo", accion=accion, detalle=det, empleado_id=eid, fecha=datetime.now() - timedelta(days=dias, hours=dias * 3 + 1)))
     db.commit()
     print("Demo cargada: 12 empleados ficticios, documentos, bandeja y bonos.")

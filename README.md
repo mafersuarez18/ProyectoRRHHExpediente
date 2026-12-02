@@ -9,7 +9,7 @@ Sistema local para digitalizar los expedientes del personal (versión **0.5.0**)
 - Registra empleados nuevos a partir de sus PDF o de los lotes de bonos/acciones, y avisa si ya existe alguien parecido.
 - Lee en segundo plano: se puede seguir usando el sistema y avisa al terminar.
 - Avisa si está la cédula del cónyuge pero falta el acta de matrimonio o concubinato, y de los empleados sin cédula.
-- Avisa de los hijos que cumplen 21 años (seguro) y de los contratos a tiempo determinado por vencer.
+- Avisa de los hijos que cumplen 23 años (seguro) y de los contratos a tiempo determinado por vencer.
 
 **Todo corre en un servidor interno: no usa servicios en la nube ni IA externa.**
 
@@ -165,7 +165,7 @@ Mientras nadie lo decida, la carga queda en la Bandeja como "Empleado por identi
 
 ## Beneficio de acciones
 
-La pantalla **Acciones** funciona como la de Bonos: se suben los PDF de un año y cada página se asigna sola por cédula o, si no trae cédula, por N° de empleado. Lo que no se reconoce queda en "Sin asignar". Un documento de acciones (o un recibo de bono) encontrado en la carga de un expediente se guarda en el año de su fecha. Las acciones y los bonos no cuentan para la completitud.
+La pantalla **Acciones** funciona como la de Bonos: se suben los PDF de un año y cada página se asigna sola por cédula o, si no trae cédula, por N° de empleado. Lo que no se reconoce queda en "Sin asignar". Un documento de acciones (o un recibo de bono) encontrado en la carga de un expediente se guarda en el año de su fecha; si el documento no trae fecha, basta con escribir el año. El único tipo de bono es **Bono no salarial** (viene por defecto). Al registrar un bono o acción individual se pueden indicar varios años con el mismo soporte (`2016, 2018` o `2015-2019`): queda un registro por año. Las acciones y los bonos no cuentan para la completitud.
 
 - **Lotes escaneados y escritos a mano (ESPP):** el sistema agrupa las hojas de cada persona (formulario, carta, firmas), lee lo escrito a mano y confirma nombre y N° con el listado impreso del lote. Las cédulas escritas a mano son lo menos fiable: el formulario de registro las marca para verificar.
 - **Sin asignar → Registrar empleado:** muestra los datos leídos (editables, con su origen) al lado de las páginas de la persona; se confirma con *Confirmar y registrar*. *Registrar los N nuevos* lo hace en bloque.

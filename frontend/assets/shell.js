@@ -61,8 +61,10 @@
   App.fmt = iso => { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
   App.fmtD = d => d.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   App.fromDMY = s => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((s || '').trim()); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; };
+  /** Acciones y bonos: basta el año (aaaa) o la fecha completa (dd/mm/aaaa) */
+  App.anioOFecha = s => { const v = (s || '').trim(), y = new Date().getFullYear(); return /^\d{4}$/.test(v) ? +v >= 1950 && +v <= y + 1 : !!App.fromDMY(v); };
   App.age = iso => { const b = App.parse(iso), t = App.today(); let a = t.getFullYear() - b.getFullYear(); if (t < new Date(t.getFullYear(), b.getMonth(), b.getDate())) a--; return a; };
-  App.d21 = iso => { const b = App.parse(iso); return new Date(b.getFullYear() + 21, b.getMonth(), b.getDate()); };
+  App.d21 = iso => { const b = App.parse(iso); return new Date(b.getFullYear() + 23, b.getMonth(), b.getDate()); };
   App.days21 = iso => Math.round((App.d21(iso) - App.today()) / 864e5);
   App.antig = iso => { if (!iso) return '—'; const b = App.parse(iso), t = App.today(); let m = (t.getFullYear() - b.getFullYear()) * 12 + t.getMonth() - b.getMonth(); if (t.getDate() < b.getDate()) m--; return `${Math.floor(m / 12)}a ${m % 12}m`; };
   App.initials = n => { const p = n.split(' ').filter(Boolean); return (p[0][0] + (p.length >= 4 ? p[2][0] : p[p.length - 1][0])).toUpperCase(); };
@@ -127,14 +129,14 @@
   App.hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
   /* Estado del seguro de un hijo */
-  App.kidState = iso => { if (!iso) return 'sinfecha'; const a = App.age(iso), d = App.days21(iso); return a >= 21 ? 'mayor' : d <= 90 ? 'pronto' : 'menor'; };
+  App.kidState = iso => { if (!iso) return 'sinfecha'; const a = App.age(iso), d = App.days21(iso); return a >= 23 ? 'mayor' : d <= 90 ? 'pronto' : 'menor'; };
   App.kidTag = iso => {
     const s = App.kidState(iso);
     if (s === 'sinfecha') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-cg-10 text-cg-70 text-[11px] font-semibold"><span class="ms text-[13px]">help</span>Sin fecha de nacimiento</span>';
     const d = App.days21(iso);
-    if (s === 'mayor') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-semibold"><span class="ms text-[13px]">person</span>21 años o más</span>';
-    if (s === 'pronto') return `<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-wr-bg text-wr-tx text-[11px] font-semibold"><span class="ms text-[13px]">schedule</span>Cumple 21 en ${d} días</span>`;
-    return '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold"><span class="ms text-[13px]">verified</span>Menor de 21</span>';
+    if (s === 'mayor') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-semibold"><span class="ms text-[13px]">person</span>23 años o más</span>';
+    if (s === 'pronto') return `<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-wr-bg text-wr-tx text-[11px] font-semibold"><span class="ms text-[13px]">schedule</span>Cumple 23 en ${d} días</span>`;
+    return '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold"><span class="ms text-[13px]">verified</span>Menor de 23</span>';
   };
 
   /* Estado documental de un empleado */
@@ -361,18 +363,24 @@
     const ov = App.drawer(acc ? 'Registrar documento de acciones' : 'Registrar bono individual', `<form id="bi" class="space-y-4">
       ${empId ? `<div class="bg-cg-10 p-3 text-sm"><span class="text-cg-60 text-xs block">Empleado</span>${esc(App.emp(empId).nombre)}</div>`
         : `<div><label class="block text-xs text-cg-70 mb-1">Empleado *</label><input id="bi-q" list="bi-l" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Escriba nombre o cédula…"/><datalist id="bi-l">${D.empleados.map(e => `<option value="${esc(e.nombre)} · ${esc(e.ci)}">`).join('')}</datalist></div>`}
-      <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">Año *</label><input name="anio" type="number" min="2000" max="${y + 1}" value="${y}" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono"/></div>
-        <div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Fecha' : 'Fecha de pago'}</label><input name="fecha" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/></div></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">Año(s) *</label><input name="anio" value="${y}" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" placeholder="2019, 2021 o 2015-2018"/></div>
+        <div id="bi-fw"><label class="block text-xs text-cg-70 mb-1">${acc ? 'Fecha' : 'Fecha de pago'}</label><input name="fecha" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/></div></div>
+      <p id="bi-an" class="text-[11px] text-cg-60 -mt-2">Si el mismo soporte cubre varios años, escríbalos todos: <span class="mono">2016, 2018</span> o <span class="mono">2015-2019</span>. Se registra uno por año.</p>
       <div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Tipo de documento' : 'Tipo de bono'} *</label><input name="tipo_bono" list="bi-t" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(tipos[0])}"/><datalist id="bi-t">${tipos.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
       <div><label class="block text-xs text-cg-70 mb-1">Soporte en PDF (opcional)</label><input name="archivo" type="file" accept="application/pdf" class="w-full text-sm file:mr-3 file:h-9 file:px-3 file:border-0 file:bg-cg-20 file:text-sm"/><p class="text-[11px] text-cg-60 mt-1">Si el recibo solo está en físico, puede registrarse sin PDF y adjuntarlo luego.</p></div></form>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="bi-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">${acc ? 'Guardar' : 'Guardar bono'}</button>`);
+    const varios = () => /\d{4}\D+\d{4}/.test(ov.querySelector('[name="anio"]').value);
+    ov.querySelector('[name="anio"]').addEventListener('input', () => { const v = varios(); ov.querySelector('#bi-fw').hidden = v; if (v) ov.querySelector('[name="fecha"]').value = ''; });
     ov.querySelector('#bi-ok').onclick = async () => {
       const fm = ov.querySelector('#bi'); if (!fm.reportValidity()) return;
       let id = empId;
       if (!id) { const v = ov.querySelector('#bi-q').value; const e = D.empleados.find(x => `${x.nombre} · ${x.ci}` === v || x.ci === v.trim() || x.id === v.trim()); if (!e) { App.toast('Elija un empleado de la lista', 'wr'); return; } id = e.id; }
       const fd = new FormData(fm); fd.append('empleado_id', id);
       if (!fm.archivo.files.length) fd.delete('archivo');
-      try { await App.api(`/api/${acc ? 'acciones' : 'bonos'}/individual`, { form: fd }); App.closeDrawer(); App.toast(acc ? 'Documento de acciones registrado' : 'Bono registrado', 'ok', App.emp(id).nombre); if (onDone) onDone(); } catch (e) {}
+      try {
+        const r = await App.api(`/api/${acc ? 'acciones' : 'bonos'}/individual`, { form: fd }), n = (r.anios || []).length;
+        App.closeDrawer(); App.toast(acc ? 'Documento de acciones registrado' : n > 1 ? 'Bonos registrados' : 'Bono registrado', 'ok', `${App.emp(id).nombre}${n > 1 ? ` · ${n} años: ${r.anios.join(', ')}` : ''}`); if (onDone) onDone();
+      } catch (e) {}
     };
   };
 

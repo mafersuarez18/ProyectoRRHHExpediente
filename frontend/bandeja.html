@@ -18,7 +18,7 @@
   <section id="list" class="space-y-2"></section>
 </div></main>
 
-<script src="assets/shell.js?v=8"></script>
+<script src="assets/shell.js?v=9"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -69,7 +69,7 @@ App.ready(async D => {
         <div class="space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Tipo de documento</label><select id="fx-tipo" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${b.tipo ? '' : '<option value="">Elegir…</option>'}${App.tiposActivos().map(t => `<option value="${t.key}" ${b.tipo === t.key ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}<option value="__descartar">Descartar página</option></select></div>
         <div id="fx-hijo" class="${(App.tipo(b.tipo) || {}).regla === 'por_hijo' ? '' : 'hidden'} space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Hijo(a)</label><select id="fx-fam" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${e.hijos.map(h => `<option value="${h.id}" ${h.id === b.familiar_id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}</select></div>
           <div><label class="block text-xs text-cg-70 mb-1">Fecha de nacimiento (dd/mm/aaaa)</label><input id="fx-nac" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc(fecha)}"/></div></div>
-        <div id="fx-acc" class="${['acciones', 'bonos'].includes(b.tipo) ? '' : 'hidden'} space-y-4"><div id="fx-tb-w" class="${b.tipo === 'bonos' ? '' : 'hidden'}"><label class="block text-xs text-cg-70 mb-1">Tipo de bono</label><input id="fx-tb" list="fx-tbl" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm" value="${esc((b.datos || {})['Tipo de bono'] || '')}"/><datalist id="fx-tbl">${D.tiposBono.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div><div><label class="block text-xs text-cg-70 mb-1">Fecha del documento (dd/mm/aaaa)</label><input id="fx-fecha" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc((b.datos || {}).Fecha || '')}"/><p id="fx-acc-txt" class="text-[11px] text-cg-60 mt-1">Define el año en que se guarda dentro de ${b.tipo === 'bonos' ? 'Bonos' : 'Acciones'}.</p></div></div>
+        <div id="fx-acc" class="${['acciones', 'bonos'].includes(b.tipo) ? '' : 'hidden'} space-y-4"><div id="fx-tb-w" class="${b.tipo === 'bonos' ? '' : 'hidden'}"><label class="block text-xs text-cg-70 mb-1">Tipo de bono</label><input id="fx-tb" list="fx-tbl" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm" value="${esc((b.datos || {})['Tipo de bono'] || D.tiposBono[0])}"/><datalist id="fx-tbl">${D.tiposBono.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div><div><label class="block text-xs text-cg-70 mb-1">Año (aaaa) o fecha del documento (dd/mm/aaaa)</label><input id="fx-fecha" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" placeholder="Ej.: 2019 o 15/07/2019" value="${esc((b.datos || {}).Fecha || '')}"/><p id="fx-acc-txt" class="text-[11px] text-cg-60 mt-1">Define el año en que se guarda dentro de ${b.tipo === 'bonos' ? 'Bonos' : 'Acciones'}.</p></div></div>
         <div id="fx-cony" class="${['cedula_conyuge', 'matrimonio'].includes(b.tipo) ? '' : 'hidden'} space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Nombre del cónyuge o concubino(a)</label><input id="fx-cn" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm" value="${esc((b.datos || {})['Nombre del cónyuge'] || '')}"/></div><div><label class="block text-xs text-cg-70 mb-1">Cédula del cónyuge</label><input id="fx-cc" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 mono text-sm" value="${esc((b.datos || {})['Cédula del cónyuge'] || '')}"/></div></div>
         <div><label class="block text-xs text-cg-70 mb-1">Empleado</label><input class="w-full h-10 px-3 bg-cg-10 text-sm" value="${esc(e.nombre)}" disabled/></div></div>`,
         `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="fx-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
@@ -87,7 +87,7 @@ App.ready(async D => {
           let datos = null;
           if (tipo === 'acciones' || tipo === 'bonos') {
             const fecha = ov.querySelector('#fx-fecha').value.trim(), tb = ov.querySelector('#fx-tb').value.trim();
-            if (!App.fromDMY(fecha)) { App.toast('Fecha no válida (use dd/mm/aaaa)', 'wr'); return; }
+            if (!App.anioOFecha(fecha)) { App.toast('Escriba el año (aaaa) o la fecha (dd/mm/aaaa)', 'wr'); return; }
             if (tipo === 'bonos' && !tb) { App.toast('Escriba el tipo de bono', 'wr'); return; }
             datos = { ...(b.datos || {}), Fecha: fecha, ...(tipo === 'bonos' ? { 'Tipo de bono': tb } : {}) };
           } else if (['cedula_conyuge', 'matrimonio'].includes(tipo)) {

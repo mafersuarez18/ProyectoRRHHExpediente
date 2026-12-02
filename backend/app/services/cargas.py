@@ -9,7 +9,7 @@ from ..config import STORAGE_DIR, UMBRAL_CONFIANZA
 from ..db import SessionLocal
 from ..models import Carga, Complemento, Documento, Empleado, Familiar, TipoDocumento
 from . import pdf, repetidos
-from .clasificador import _por_etiqueta, cedulas, clasificar, en_titulo, extraer_datos, formato_cedula, parece_cedula, puntuar, similitud
+from .clasificador import _por_etiqueta, cedulas, clasificar, en_titulo, extraer_datos, formato_cedula, normalizar, parece_cedula, puntuar, similitud
 from .acciones import fecha_documento, registrar_anual, tipo_anual
 from .autollenado import completar, es_planilla_seguro
 from .identidad import nombre_en_cedula
@@ -106,7 +106,7 @@ def armar_grupos(db, carga: Carga, paginas: list[dict]) -> None:
         if not g["tipo"] and all(paginas[n - 1].get("en_blanco") for n in g["pages"]):  # reverso vacío: ya viene descartado
             g["en_blanco"] = True
             g["nota"] = "Hoja en blanco: se descartó sola. Puede restaurarla si hiciera falta."
-        if g["tipo"] == BONOS:  # "RECIBO DE BONO VACACIONAL" → Tipo de bono = Bono vacacional
+        if g["tipo"] == BONOS:  # sin tipo escrito: Bono no salarial (el único que existe)
             texto = "\n".join(paginas[n - 1].get("texto", "") for n in g["pages"])
             for c in g["fields"]:
                 if c[0].lower().startswith("tipo") and not c[1]:
@@ -259,7 +259,7 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
             datos = {k: v for k, v in (g.get("fields") or [])}
             fecha_documento(datos, g["tipo"])
             if g["tipo"] == BONOS and not tipo_anual(datos, BONOS, "\n".join(texto_de.get(n, "") for n in g["pages"])):
-                raise ValueError("Indique el tipo de bono del recibo (p. ej. Bono vacacional)")
+                raise ValueError("Indique el tipo de bono del recibo (Bono no salarial)")
 
     for g in grupos:
         if g.get("descartar"):
@@ -304,6 +304,11 @@ def confirmar(db, carga: Carga, grupos: list[dict], usuario: str) -> dict:
             nac = _fecha_iso(next((v for k, v in datos.items() if "nacimiento" in k.lower()), ""))
             ci_hijo = next((v for k, v in datos.items() if "cédula" in k.lower() or "cedula" in k.lower()), "").strip()
             fam = db.get(Familiar, familiar_id) if familiar_id else None
+            if fam is None and nombre:  # el mismo hijo en otro documento de esta carga (partida + cédula): no se duplica
+                num = re.sub(r"\D", "", ci_hijo)
+                db.flush()
+                fam = next((f for f in db.query(Familiar).filter_by(empleado_id=emp.id, parentesco="hijo")
+                            if (num and re.sub(r"\D", "", f.cedula or "") == num) or normalizar(f.nombre) == normalizar(nombre)), None)
             if fam is None and nombre:
                 fam = Familiar(empleado_id=emp.id, parentesco="hijo", nombre=nombre)
                 db.add(fam)

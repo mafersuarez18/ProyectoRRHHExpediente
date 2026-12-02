@@ -37,7 +37,7 @@
     </div>
     <div class="xl:col-span-5 bg-white p-6 anim">
       <div class="flex items-start justify-between mb-4 gap-4">
-        <div><h2 class="font-semibold flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-er pulse-er"></span>Próximos a cumplir 21 años</h2><p class="text-xs text-cg-70 mt-0.5">Hijos que saldrían de la cobertura del seguro en los próximos 90 días.</p></div>
+        <div><h2 class="font-semibold flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-er pulse-er"></span>Próximos a cumplir 23 años</h2><p class="text-xs text-cg-70 mt-0.5">Hijos que saldrían de la cobertura del seguro en los próximos 90 días.</p></div>
         <a href="indicadores.html" class="text-sm text-ib-60 hover:underline flex items-center gap-1 shrink-0">Ver todos<span class="ms text-[16px]">arrow_forward</span></a>
       </div>
       <div id="proximos" class="divide-y divide-cg-20"></div>
@@ -56,7 +56,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=8"></script>
+<script src="assets/shell.js?v=9"></script>
 <script>
 App.ready(async D => {
   document.getElementById('btn-adj').onclick = App.pickEmployee;
@@ -75,7 +75,7 @@ App.ready(async D => {
     kpi('Empleados activos', `<span class="text-[42px] font-light leading-none" data-count="${activos.length}">0</span>`, '', 'badge', '#0f62fe', 'empleados.html', `<span class="text-ok-tx font-medium">${activos.length} activos</span> · ${D.empleados.length - activos.length} egresados`) +
     kpi('Expedientes completos', `<span class="text-[42px] font-light leading-none" data-count="${pctComp}" data-suffix="%">0</span>`, App.ring(pctComp, 52, 6, '#0f62fe', '', ''), '', '#0f62fe', 'faltantes.html', `<strong>${completos}</strong> completos · <span class="text-er-tx font-medium">${activos.length - completos} con pendientes</span>`) +
     kpi('Pendientes de revisión', `<span class="text-[42px] font-light leading-none" data-count="${D.bandejaCount}">0</span>`, '', 'fact_check', '#f1c21b', 'bandeja.html', 'Documentos que el sistema no pudo confirmar con seguridad') +
-    kpi('Cumplen 21 en 90 días', `<span class="text-[42px] font-light leading-none" data-count="${kids.length}">0</span>`, '', 'health_and_safety', '#da1e28', 'indicadores.html', kids.length ? `<span class="text-er-tx font-medium">El más próximo: en ${App.days21(kids[0].h.nac)} días</span>` : 'Sin alertas');
+    kpi('Cumplen 23 en 90 días', `<span class="text-[42px] font-light leading-none" data-count="${kids.length}">0</span>`, '', 'health_and_safety', '#da1e28', 'indicadores.html', kids.length ? `<span class="text-er-tx font-medium">El más próximo: en ${App.days21(kids[0].h.nac)} días</span>` : 'Sin alertas');
 
   const todas = activos.flatMap(e => e.alertas.map(a => ({ e, a }))), porSolicitar = todas.filter(x => x.a.clave !== 'contrato'), contratos = todas.filter(x => x.a.clave === 'contrato');
   const secAl = document.getElementById('alertas');
@@ -96,7 +96,7 @@ App.ready(async D => {
   document.getElementById('proximos').innerHTML = kids.map(({ e, h }) => { const d = App.days21(h.nac); return `<a href="expediente.html?id=${encodeURIComponent(e.id)}&tab=familia" class="flex items-center gap-3 py-3 hover:bg-cg-10 -mx-2 px-2 transition-colors anim">
       <div class="w-12 text-center shrink-0"><div class="text-xl font-light ${d <= 30 ? 'text-er-tx' : 'text-wr-tx'}">${d}</div><div class="text-[10px] uppercase text-cg-60">días</div></div>
       <div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${App.esc(h.nombre)}</div><div class="text-xs text-cg-70 truncate">Hijo(a) de ${App.esc(e.nombre)}</div></div>
-      <div class="text-right shrink-0"><div class="mono text-xs">${App.fmtD(App.d21(h.nac))}</div><div class="text-[11px] text-cg-60">cumple 21</div></div></a>`; }).join('') || '<p class="text-sm text-cg-60 py-6 text-center">Sin alertas en los próximos 90 días.</p>';
+      <div class="text-right shrink-0"><div class="mono text-xs">${App.fmtD(App.d21(h.nac))}</div><div class="text-[11px] text-cg-60">cumple 23</div></div></a>`; }).join('') || '<p class="text-sm text-cg-60 py-6 text-center">Sin alertas en los próximos 90 días.</p>';
 
   document.getElementById('bonos').innerHTML = anios.map(b => { const p = b.registros ? Math.round(b.asignados / b.registros * 100) : 0; return `<a href="bonos.html" class="flex-1 flex flex-col items-center gap-1 h-full justify-end group" title="${b.anio}: ${b.origen}">
       <span class="mono text-[11px] ${p ? '' : 'text-er-tx'}">${p ? p + '%' : 'Físico'}</span>

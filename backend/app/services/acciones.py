@@ -16,7 +16,7 @@ from . import pdf
 from .clasificador import normalizar
 
 TIPOS_ACCION = ["Plan de compra de acciones (ESPP)", "Estado de cuenta de acciones", "Otro beneficio de acciones"]
-TIPOS_BONO = ["Bono vacacional", "Bono de fin de año", "Bono de productividad", "Bono especial"]
+TIPOS_BONO = ["Bono no salarial"]  # el único tipo de bono que existe
 
 ACCIONES = "acciones"  # claves de los tipos de documento que van a un registro anual
 BONOS = "bonos"
@@ -27,16 +27,25 @@ ANUALES = {
 }
 
 
-def fecha_documento(datos: dict, clave: str = ACCIONES) -> date:
-    valor = next((v for k, v in (datos or {}).items() if "fecha" in k.lower()), "")
-    m = re.match(r"^\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*$", valor or "")
+def fecha_documento(datos: dict, clave: str = ACCIONES) -> date | int:
+    """La fecha (dd/mm/aaaa) del documento o, si solo se sabe el año, el año (aaaa) como entero."""
+    valor = (next((v for k, v in (datos or {}).items() if "fecha" in k.lower() and v and v.strip()), "")
+             or next((v for k, v in (datos or {}).items() if k.lower().startswith(("año", "ano")) and v and v.strip()), "")).strip()
+    hoy = date.today().year
+    if re.fullmatch(r"\d{4}", valor) and 1950 <= int(valor) <= hoy + 1:
+        return int(valor)
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", valor)
     try:
         f = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
     except (AttributeError, ValueError):
         f = None
-    if f is None or not 1990 <= f.year <= date.today().year + 1:
-        raise ValueError(f"Falta la fecha (dd/mm/aaaa) del {ANUALES[clave][4]}: con ella se sabe a qué año pertenece")
+    if f is None or not 1950 <= f.year <= hoy + 1:
+        raise ValueError(f"Falta el año (aaaa) o la fecha (dd/mm/aaaa) del {ANUALES[clave][4]}: con ella se sabe a qué año pertenece")
     return f
+
+
+def anio_de(fecha: date | int) -> int:
+    return fecha if isinstance(fecha, int) else fecha.year
 
 
 def tipo_anual(datos: dict, clave: str, texto: str = "") -> str:
@@ -46,22 +55,23 @@ def tipo_anual(datos: dict, clave: str, texto: str = "") -> str:
     if escrito:
         return next((t for t in tipos if normalizar(t) == normalizar(escrito)), escrito[:60])
     norm = normalizar(texto)
-    return next((t for t in tipos if normalizar(t) in norm), tipos[0] if clave == ACCIONES else "")
+    return next((t for t in tipos if normalizar(t) in norm), tipos[0])
 
 
-def registrar_anual(db: Session, clave: str, emp: Empleado, fecha: date, tipo: str, origen: list[tuple], nombre_archivo: str):
+def registrar_anual(db: Session, clave: str, emp: Empleado, fecha: date | int, tipo: str, origen: list[tuple], nombre_archivo: str):
     """origen: páginas [(pdf, índice)]. Vacío = registro sin PDF. Devuelve el registro (Accion o Bono)."""
     Lote, Registro, carpeta, _, _ = ANUALES[clave]
+    anio, fecha = anio_de(fecha), (None if isinstance(fecha, int) else fecha)
     lote = None
     if origen:
-        lote = Lote(anio=fecha.year, tipo_bono=tipo, nombre_archivo=nombre_archivo, estado="listo",
+        lote = Lote(anio=anio, tipo_bono=tipo, nombre_archivo=nombre_archivo, estado="listo",
                     paginas=len(origen), procesadas=len(origen))
         db.add(lote)
         db.flush()
-        ruta = Path(carpeta) / str(fecha.year) / f"{lote.id:05d}_{emp.id}.pdf"
+        ruta = Path(carpeta) / str(anio) / f"{lote.id:05d}_{emp.id}.pdf"
         pdf.extraer_paginas(origen, STORAGE_DIR / ruta)
         lote.archivo = ruta.as_posix()
-    r = Registro(lote_id=lote.id if lote else None, anio=fecha.year, tipo=tipo, fecha=fecha, pagina=1, empleado_id=emp.id,
+    r = Registro(lote_id=lote.id if lote else None, anio=anio, tipo=tipo, fecha=fecha, pagina=1, pagina_fin=len(origen) or None, empleado_id=emp.id,
                  nombre_leido=emp.nombre, cedula_leida=emp.cedula, coincidencia=100)
     db.add(r)
     db.flush()

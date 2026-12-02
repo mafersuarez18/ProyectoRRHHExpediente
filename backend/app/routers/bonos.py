@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +20,28 @@ from .empleados import EmpleadoIn, crear_empleado
 
 PRIMER_ANIO = 2018  # desde dónde se muestran los años si no se indica otro (se cambia en la pantalla)
 ANIO_MINIMO = 1950
+
+
+def _anios(texto: str) -> list[int]:
+    """"2019" · "2019, 2021" · "2015-2018" · "2015 a 2018" → años ordenados y sin repetir (cada uno válido)."""
+    anios: set[int] = set()
+    plano = re.sub(r"(\d{4})\s*(?:-|–|\ba\b|\bal\b|\bhasta\b)\s*(\d{4})", r"\1-\2", (texto or "").strip(), flags=re.I)
+    for parte in [x for x in re.split(r"[,;/\s]+|\by\b", plano) if x]:
+        m = re.fullmatch(r"(\d{4})-(\d{4})", parte)
+        if m:
+            ini, fin = sorted((int(m.group(1)), int(m.group(2))))
+            if fin - ini > 60:
+                raise HTTPException(400, f"Rango de años demasiado amplio: {parte}")
+            anios.update(range(ini, fin + 1))
+        elif re.fullmatch(r"\d{4}", parte):
+            anios.add(int(parte))
+        else:
+            raise HTTPException(400, f"Año no válido: «{parte}». Escriba los años así: 2019, 2021 o 2015-2018")
+    if not anios:
+        raise HTTPException(400, "Indique al menos un año")
+    for a in anios:
+        _anio_valido(a)
+    return sorted(anios)
 
 
 def _anio_valido(anio: int) -> None:
@@ -198,40 +221,45 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         return {"ok": True}
 
     @router.post("/individual", status_code=201)
-    async def bono_individual(empleado_id: str = Form(...), anio: int = Form(...), tipo_bono: str = Form(...), fecha: str = Form(""),
+    async def bono_individual(empleado_id: str = Form(...), anio: str = Form(...), tipo_bono: str = Form(...), fecha: str = Form(""),
                               archivo: UploadFile | None = File(None), db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
-        """Registra un bono (o acción) de UN empleado (ya se sabe a quién pertenece). El PDF de soporte es opcional."""
-        _anio_valido(anio)
+        """Registra un bono (o acción) de UN empleado (ya se sabe a quién pertenece), en uno o varios años
+        ("2019", "2019, 2021", "2015-2018"): un mismo soporte puede cubrir varios años. El PDF es opcional."""
+        anios = _anios(anio)
         e = db.get(Empleado, empleado_id)
         if not e:
             raise HTTPException(404, "Empleado no encontrado")
         f = None
         if fecha:
+            if len(anios) > 1:
+                raise HTTPException(400, "Con varios años no se indica una fecha: deje la fecha vacía")
             try:
                 f = date.fromisoformat(fecha)
             except ValueError:
                 raise HTTPException(400, "Fecha no válida")
-            if f.year != anio:
+            if f.year != anios[0]:
                 raise HTTPException(400, "La fecha no corresponde al año indicado")
         lote = None
         if archivo is not None and archivo.filename:
             contenido = await archivo.read()
             if not contenido.startswith(b"%PDF"):
                 raise HTTPException(400, f"«{archivo.filename}» no es un PDF")
-            lote = Lote(anio=anio, tipo_bono=tipo_bono, nombre_archivo=Path(archivo.filename).name, estado="listo")
+            lote = Lote(anio=anios[0], tipo_bono=tipo_bono, nombre_archivo=Path(archivo.filename).name, estado="listo")
             db.add(lote)
             db.flush()
-            ruta = Path(carpeta) / str(anio) / f"{lote.id:05d}_{e.id}_{Path(archivo.filename).name}"
+            ruta = Path(carpeta) / str(anios[0]) / f"{lote.id:05d}_{e.id}_{Path(archivo.filename).name}"
             (STORAGE_DIR / ruta).parent.mkdir(parents=True, exist_ok=True)
             (STORAGE_DIR / ruta).write_bytes(contenido)
             lote.archivo = ruta.as_posix()
             lote.paginas = lote.procesadas = pdf.contar_paginas(STORAGE_DIR / ruta)
-        b = Registro(lote_id=lote.id if lote else None, anio=anio, tipo=tipo_bono, fecha=f, pagina=1, empleado_id=e.id,
-                 nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100)
-        db.add(b)
-        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {anio}{' con soporte PDF' if lote else ' (sin PDF)'}", e.id)
+        regs = [Registro(lote_id=lote.id if lote else None, anio=a, tipo=tipo_bono, fecha=f, pagina=1,
+                         pagina_fin=lote.paginas if lote and lote.paginas > 1 else None, empleado_id=e.id,
+                         nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100) for a in anios]
+        db.add_all(regs)
+        lista = ", ".join(map(str, anios))
+        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {lista}{' con soporte PDF' if lote else ' (sin PDF)'}", e.id)
         db.commit()
-        return {"id": b.id}
+        return {"id": regs[0].id, "ids": [r.id for r in regs], "anios": anios}
 
     @router.delete("/{bono_id}")
     def borrar_bono(bono_id: int, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):

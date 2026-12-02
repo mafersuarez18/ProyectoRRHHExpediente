@@ -35,7 +35,7 @@
       <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Estado civil</label>
         <select id="f-civil" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="casad">Casado(a)</option><option value="concub">Concubino(a)</option><option value="solter">Soltero(a)</option><option value="divorciad">Divorciado(a)</option></select></div>
       <div><label class="block text-[11px] uppercase tracking-wider text-cg-70 mb-1">Hijos</label>
-        <select id="f-hijos" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="con">Con hijos</option><option value="sin">Sin hijos</option><option value="menor">Con hijos menores de 21</option><option value="mayor">Con hijos de 21 o más</option><option value="pronto">Hijo cumple 21 en ≤ 90 días</option></select></div>
+        <select id="f-hijos" class="w-full h-10 px-3 bg-cg-10 text-sm"><option value="">Todos</option><option value="con">Con hijos</option><option value="sin">Sin hijos</option><option value="menor">Con hijos menores de 23</option><option value="mayor">Con hijos de 23 o más</option><option value="pronto">Hijo cumple 23 en ≤ 90 días</option></select></div>
     </div>
   </section>
 
@@ -55,7 +55,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=8"></script>
+<script src="assets/shell.js?v=9"></script>
 <script>
 App.ready(async D => {
   const tb = document.getElementById('tb');
@@ -68,7 +68,7 @@ App.ready(async D => {
     const note = s.faltan.length ? `<span class="text-er-tx flex items-center gap-1"><span class="ms text-[13px]">cancel</span>Falta: ${s.faltan.map(f => f.hijo_id != null ? 'partida de hijo' : (App.tipo(f.key) || {}).corto).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span>`
       : s.rev.length ? `<span class="text-wr-tx flex items-center gap-1"><span class="ms text-[13px]">schedule</span>${s.rev.length} por revisar</span>` : '<span class="text-ok-tx flex items-center gap-1"><span class="ms text-[13px]">check_circle</span>Expediente completo</span>';
     const kidState = e.hijos.map(h => App.kidState(h.nac));
-    const kidTag = kidState.includes('pronto') ? '<span class="px-1.5 py-0.5 bg-wr-bg text-wr-tx text-[10px] font-bold">Cumple 21 pronto</span>' : kidState.includes('mayor') ? '<span class="px-1.5 py-0.5 bg-cg-20 text-cg-70 text-[10px] font-bold">Hijo ≥ 21</span>' : '';
+    const kidTag = kidState.includes('pronto') ? '<span class="px-1.5 py-0.5 bg-wr-bg text-wr-tx text-[10px] font-bold">Cumple 23 pronto</span>' : kidState.includes('mayor') ? '<span class="px-1.5 py-0.5 bg-cg-20 text-cg-70 text-[10px] font-bold">Hijo ≥ 23</span>' : '';
     const id = encodeURIComponent(e.id);
     return `<tr class="hover:bg-cg-10 transition-colors cursor-pointer group anim" data-id="${esc(e.id)}">
       <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-9 h-9 ${e.estado === 'Activo' ? 'bg-ib-10 text-ib-70' : 'bg-cg-20 text-cg-60'} flex items-center justify-center text-xs font-bold shrink-0">${App.initials(e.nombre)}</div><div class="min-w-0"><div class="font-medium truncate group-hover:text-ib-60 transition-colors">${esc(e.nombre)}</div><div class="text-xs text-cg-60 truncate">${esc(e.cargo)}${e.area ? ' · ' + esc(e.area) : ''}</div></div></div></td>

@@ -119,6 +119,48 @@ def test_bono_individual_con_y_sin_pdf(client, ejemplos):
     assert len(client.get("/api/empleados/IBM-0640/bonos").json()) == antes + 1
 
 
+def test_bono_individual_varios_anios(client):
+    """Un mismo soporte puede cubrir varios años: se registra uno por año, sin fecha."""
+    antes = {b["id"] for b in client.get("/api/empleados/IBM-0640/bonos").json()}
+    r = client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": "2010, 2012-2013", "tipo_bono": "Bono no salarial"})
+    assert r.status_code == 201, r.text
+    assert r.json()["anios"] == [2010, 2012, 2013]
+    nuevos = [b for b in client.get("/api/empleados/IBM-0640/bonos").json() if b["id"] not in antes]
+    assert sorted(b["anio"] for b in nuevos) == [2010, 2012, 2013] and all(not b["fecha"] for b in nuevos)
+    assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": "2010, 2011", "tipo_bono": "X", "fecha": "2010-05-01"}).status_code == 400
+    assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": "dos mil", "tipo_bono": "X"}).status_code == 400
+    assert client.get("/api/bootstrap").json()["tiposBono"] == ["Bono no salarial"]
+    for b in nuevos:  # no dejar años viejos que cambien lo que ven las otras pruebas
+        assert client.delete(f"/api/bonos/{b['id']}").status_code == 200
+
+
+def test_acciones_en_carga_con_solo_el_anio(client, tmp_path):
+    """Una hoja de acciones dentro de un PDF con otros documentos: siempre trae el campo Fecha y basta con el año."""
+    from fpdf import FPDF
+    from app.db import SessionLocal
+    from app.models import TipoDocumento
+    with SessionLocal() as db:  # aunque en Configuración le hayan quitado los campos
+        db.get(TipoDocumento, "acciones").campos = []
+        db.commit()
+    d = FPDF()
+    d.add_page(); d.set_font("Helvetica", size=12)
+    for l in ("IBM Employees Stock Purchase Plan", "Enrollment form", "Nombre: VALENTINA MENDOZA DUARTE"):
+        d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "acc.pdf"
+    d.output(str(ruta))
+    r = client.post("/api/cargas", data={"empleado_id": "IBM-0731"}, files=[("archivos", ("acc.pdf", open(ruta, "rb"), "application/pdf"))])
+    g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
+    assert [x["tipo"] for x in g] == ["acciones"] and "Fecha" in dict(g[0]["fields"])
+    url = f"/api/cargas/{r.json()['id']}/confirmar"
+    assert client.post(url, json={"grupos": [dict(g[0], confirmado=True)]}).status_code == 400  # sin año no se puede guardar
+    campos = [[k, "2019" if k == "Fecha" else v] for k, v in g[0]["fields"]]
+    res = client.post(url, json={"grupos": [dict(g[0], fields=campos, confirmado=True)]})
+    assert res.status_code == 200, res.text
+    nueva = next(a for a in client.get("/api/empleados/IBM-0731/acciones").json() if a["anio"] == 2019)
+    assert not nueva["fecha"] and nueva["tiene_archivo"]
+    assert client.delete(f"/api/acciones/{nueva['id']}").status_code == 200  # no dejar años viejos para las otras pruebas
+
+
 def test_catalogo_acciones_y_rutagrama(client):
     tipos = {t["key"]: t for t in client.get("/api/tipos").json()}
     assert "Employees Stock Purchase Plan" in tipos["acciones"]["keywords"]
@@ -515,8 +557,8 @@ def test_recibo_de_bono_en_el_expediente_va_a_bonos(client, tmp_path):
     r = client.post("/api/cargas", data={"empleado_id": "IBM-0640"}, files=[("archivos", ("recibo.pdf", open(ruta, "rb"), "application/pdf"))])
     g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
     assert [x["tipo"] for x in g] == ["bonos"]
-    assert dict(g[0]["fields"]) == {"Tipo de bono": "Bono vacacional", "Fecha": "15/07/2024"}
-    # el demo ya tiene ese mismo bono (vacacional, 15/07/2024) sin PDF: se detecta como repetido y se pregunta
+    assert dict(g[0]["fields"]) == {"Tipo de bono": "Bono no salarial", "Fecha": "15/07/2024"}
+    # el demo ya tiene ese mismo bono (no salarial, 15/07/2024) sin PDF: se detecta como repetido y se pregunta
     url = f"/api/cargas/{r.json()['id']}/confirmar"
     r2 = client.post(url, json={"grupos": [dict(g[0], confirmado=True)]})
     assert r2.status_code == 409 and "Recibo de bono" in r2.json()["detail"]
@@ -525,7 +567,7 @@ def test_recibo_de_bono_en_el_expediente_va_a_bonos(client, tmp_path):
     despues = client.get("/api/empleados/IBM-0640/bonos").json()
     assert len(despues) == len(antes)  # reemplazó el registro viejo, no lo duplicó
     nuevo = [b for b in despues if b["id"] not in {x["id"] for x in antes}]
-    assert len(nuevo) == 1 and nuevo[0]["tipo"] == "Bono vacacional" and nuevo[0]["fecha"] == "2024-07-15" and nuevo[0]["tiene_archivo"]
+    assert len(nuevo) == 1 and nuevo[0]["tipo"] == "Bono no salarial" and nuevo[0]["fecha"] == "2024-07-15" and nuevo[0]["tiene_archivo"]
     # no cuenta para el checklist ni aparece en documentos faltantes
     assert "bonos" not in client.get("/api/empleados/IBM-0640").json()["cells"] or client.get("/api/empleados/IBM-0640").json()["cells"]["bonos"] == "na"
 
