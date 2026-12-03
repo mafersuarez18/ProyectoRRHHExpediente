@@ -442,7 +442,7 @@ App.ready(async D => {
   };
   if (carga.repetida && carga.repetida.length) {
     const x = carga.repetida[carga.repetida.length - 1];
-    $('groups').insertAdjacentHTML('beforebegin', `<div class="bg-wr-bg text-wr-tx p-4 mb-3 text-sm flex gap-2"><span class="ms">content_copy</span><span><strong>${esc(x.archivo)}</strong> ya se había subido${x.creado ? ' el ' + new Date(x.creado).toLocaleDateString('es-VE') : ''} (carga #${x.carga}${x.estado === 'por_revisar' ? ', todavía sin revisar' : ''}${x.empleado_id && x.empleado_id !== carga.empleado_id ? ', en el expediente de otro empleado' : ''}). Si fue sin querer, puede descartar esta carga.</span></div>`);
+    $('groups').parentElement.insertAdjacentHTML('beforebegin', `<div class="anim bg-wr-bg text-wr-tx p-4 text-sm flex gap-2"><span class="ms shrink-0">content_copy</span><span class="min-w-0 break-words"><strong class="break-all">${esc(x.archivo)}</strong> ya se había subido${x.creado ? ' el ' + new Date(x.creado).toLocaleDateString('es-VE') : ''} (carga #${x.carga}${x.estado === 'por_revisar' ? ', todavía sin revisar' : ''}${x.empleado_id && x.empleado_id !== carga.empleado_id ? ', en el expediente de otro empleado' : ''}). Si fue sin querer, puede descartar esta carga.</span></div>`);
   }
   render();
 });
