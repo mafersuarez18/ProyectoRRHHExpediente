@@ -182,12 +182,12 @@ def extraer_campo(texto: str, campo: str, cedula_empleado: str = "") -> str:
 
 
 # Datos que se leen por dentro (para reconocer al hijo o al cónyuge) pero no se piden en pantalla:
-# de los hijos solo interesan nombre y fecha de nacimiento; del cónyuge, solo el nombre.
+# de los hijos solo interesan nombre y fecha de nacimiento; del cónyuge, solo el nombre; del contrato, el tipo y las fechas.
 NO_SE_PIDEN = {"Cédula del hijo", "Cédula del cónyuge"}
 
 
 def no_se_pide(tipo: str | None, campo: str) -> bool:
-    return campo in NO_SE_PIDEN or (tipo == "matrimonio" and campo == "Fecha")
+    return campo in NO_SE_PIDEN or (tipo == "matrimonio" and campo == "Fecha") or (tipo == "contrato" and campo == "Cargo")
 
 
 def extraer_datos(texto: str, campos: list[str], cedula_empleado: str = "") -> list[list[str]]:

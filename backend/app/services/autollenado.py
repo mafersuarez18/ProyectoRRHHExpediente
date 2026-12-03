@@ -217,7 +217,8 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
             f = campos.get(campo)
             if f is not None and valor and (not f[1] or (reemplazar and f[1] != valor)):
                 f[1] = valor
-                puestos.append(f"{campo} ({fuente})")
+                if not no_se_pide(g["tipo"], campo):  # lo que no se muestra no se avisa
+                    puestos.append(f"{campo} ({fuente})")
 
         def de_ficha():  # el cónyuge ya registrado no se vuelve a pedir
             if cony and not cony.nombre.startswith("Cónyuge ("):
@@ -245,10 +246,6 @@ def completar(grupos: list[dict], paginas: list[dict], emp=None) -> None:
                 sin_fin = True
             poner("Cargo", info["cargo_riesgos"], "notificación de riesgos")
             poner("Cargo", info["ocupacion"], "ocupación en el seguro de vida")
-            puesto = (campos.get("Cargo") or ["", ""])[1]
-            for otro, donde in ((info["cargo_riesgos"], "la notificación de riesgos"), (info["ocupacion"], "el seguro de vida")):
-                if puesto and otro and similitud(puesto, otro) < 0.7:
-                    dudas.append(f"{donde} dice cargo «{otro}»")
             inicio, seguro = (campos.get("Fecha de inicio") or ["", ""])[1], fecha_ingreso_seguro("\n".join(info["planillas"]))
             if inicio and seguro and inicio != seguro:
                 dudas.append(f"el seguro de vida dice ingreso {seguro}")

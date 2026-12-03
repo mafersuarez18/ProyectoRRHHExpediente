@@ -175,7 +175,7 @@ App.ready(async D => {
       <div class="bg-cg-90 mb-4" style="height:420px">${d.tiene_archivo ? `<iframe src="${App.url(`/api/documentos/${d.id}/pdf`)}" class="w-full h-full bg-white"></iframe>` : `<div class="p-4 flex justify-center"><div class="w-[300px]">${App.mockPage(d.tipo, [], { highlight: false, cls: 'w-full min-h-[380px] p-5' })}</div></div>`}</div>
       <div class="bg-wr-bg text-wr-tx text-xs p-3 mb-4 flex gap-2"><span class="ms text-[16px]">info</span>${esc(d.detalle || 'Confirme que el tipo y los datos son correctos.')}</div>
       <div class="space-y-3"><div><label class="block text-xs text-cg-70 mb-1">Tipo de documento</label><select id="rv-tipo" class="w-full h-10 px-3 bg-cg-10 border-b-2 border-ib-60 text-sm">${App.tiposActivos().map(t => `<option value="${t.key}" ${t.key === d.tipo ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></div>
-      ${Object.entries(d.datos || {}).filter(([k]) => !/^cédula del (hijo|cónyuge)$/i.test(k) && !(d.tipo === 'matrimonio' && k === 'Fecha')).map(([k, v]) => `<div><label class="block text-xs text-cg-70 mb-1">${esc(k)}</label><input data-k="${esc(k)}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(v)}"/></div>`).join('')}</div>`,
+      ${Object.entries(d.datos || {}).filter(([k]) => !/^cédula del (hijo|cónyuge)$/i.test(k) && !(d.tipo === 'matrimonio' && k === 'Fecha') && !(d.tipo === 'contrato' && k === 'Cargo')).map(([k, v]) => `<div><label class="block text-xs text-cg-70 mb-1">${esc(k)}</label><input data-k="${esc(k)}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" value="${esc(v)}"/></div>`).join('')}</div>`,
       `<button id="rv-del" class="h-10 px-4 bg-white text-er-tx hover:bg-er-bg text-sm mr-auto">Descartar</button><button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="rv-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Confirmar</button>`);
     ov.querySelector('#rv-ok').onclick = async () => {
       const datos = { ...(d.datos || {}) }; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim()); // conserva lo que no se muestra
@@ -223,10 +223,10 @@ App.ready(async D => {
     const x = d.datos || {}, t = x['Tipo de contrato'] || '', ops = [...new Set(['Tiempo indeterminado', 'Tiempo determinado', t].filter(Boolean))];
     const inp = (k, ph) => `<div><label class="block text-xs text-cg-70 mb-1">${k}</label><input data-k="${k}" placeholder="${ph}" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(x[k] || '')}"/></div>`;
     const ov = App.drawer('Datos del contrato', `<div class="space-y-4"><div><label class="block text-xs text-cg-70 mb-1">Tipo de contrato</label><select data-k="Tipo de contrato" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm">${t ? '' : '<option value="">Sin indicar</option>'}${ops.map(o => `<option ${o === t ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
-      ${inp('Cargo', '')}${inp('Fecha de inicio', 'dd/mm/aaaa')}${inp('Fecha de fin', 'dd/mm/aaaa · solo a tiempo determinado')}</div>`,
+      ${inp('Fecha de inicio', 'dd/mm/aaaa')}${inp('Fecha de fin', 'dd/mm/aaaa · solo a tiempo determinado')}</div>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="dc-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Guardar</button>`);
     ov.querySelector('#dc-ok').onclick = async () => {
-      const datos = {}; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim());
+      const datos = { ...(d.datos || {}) }; ov.querySelectorAll('[data-k]').forEach(i => datos[i.dataset.k] = i.value.trim());
       try { await App.api(`/api/documentos/${d.id}/datos`, { method: 'PATCH', body: { datos } }); App.closeDrawer(); App.toast('Datos del contrato guardados', 'ok'); refrescar(); } catch (err) {}
     };
   };

@@ -154,9 +154,9 @@ App.ready(async D => {
   const dato = (d, k) => ((Array.isArray(d.fields) ? d.fields.find(f => f[0] === k) : [k, (d.datos || {})[k]]) || [, ''])[1] || '';
   const determinado = d => { const t = dato(d, 'Tipo de contrato'); return /determinado/i.test(t) && !/indeterminado/i.test(t); };
   // los indeterminados no vencen; de los hijos solo se piden nombre y nacimiento, y del cónyuge solo el nombre
-  // (las cédulas se leen igual por dentro para reconocerlos, pero no se muestran ni se piden)
+  // (las cédulas se leen igual por dentro para reconocerlos, pero no se muestran ni se piden); del contrato no interesa el cargo
   const oculto = (g, c) => (g.tipo === 'contrato' && c === 'Fecha de fin' && !determinado(g))
-    || /^cédula del (hijo|cónyuge)$/i.test(c) || (g.tipo === 'matrimonio' && c === 'Fecha');
+    || /^cédula del (hijo|cónyuge)$/i.test(c) || (g.tipo === 'matrimonio' && c === 'Fecha') || (g.tipo === 'contrato' && c === 'Cargo');
   /** Lo que ya hay en el expediente para ese mismo documento */
   // mismo documento anual: misma fecha o, si solo se sabe el año, del mismo año y sin fecha
   const mismaFecha = (r, v) => /^\d{4}$/.test((v || '').trim()) ? !r.fecha && r.anio === +v.trim() : !!r.fecha && r.fecha === App.fromDMY(v);
