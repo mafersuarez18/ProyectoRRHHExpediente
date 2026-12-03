@@ -23,7 +23,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=9"></script>
+<script src="assets/shell.js?v=11"></script>
 <script>
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
@@ -109,9 +109,10 @@ App.ready(async D => {
         <div class="text-xs text-cg-70 min-h-[32px]">${docMeta(it, d)}</div>${it.key === 'contrato' ? contratoInfo(d) : ''}
         <div class="flex gap-2">${it.st === 'ok' ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-ib-60 text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver PDF</button>`
           : it.st === 'rev' ? `${editar ? `<button data-rev="${d.id}" class="h-8 px-3 bg-wr-tx hover:bg-[#684900] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Revisar</button>` : ''}<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver</button>`
-          : editar ? `<a href="adjuntar.html?id=${enc}" class="h-8 px-3 bg-er hover:bg-[#b81922] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>${it.vencido ? 'Subir renovación' : 'Adjuntar'}</a>` : ''}${it.vencido ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver vencido</button>` : ''}</div>
+          : editar ? `<a href="adjuntar.html?id=${enc}" class="h-8 px-3 bg-er hover:bg-[#b81922] text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">upload_file</span>${it.vencido ? 'Subir renovación' : 'Adjuntar'}</a>` : ''}${it.vencido ? `<button data-ver="${i}" class="h-8 px-3 bg-cg-10 hover:bg-cg-20 text-xs flex items-center gap-1"><span class="ms text-[15px]">visibility</span>Ver vencido</button>` : ''}${editar && d && it.st !== 'falta' ? `<button data-mv-doc="${d.id}" class="h-8 px-2 ml-auto text-cg-60 hover:bg-cg-10 hover:text-ib-60 text-xs flex items-center" title="Pasar a otro empleado (si se guardó en el expediente equivocado)"><span class="ms text-[16px]">move_up</span></button>` : ''}</div>
       </div>`; }).join('')}
-      ${otros.map(d => `<div class="anim bg-white p-4 flex flex-col gap-3 border-t-[3px] border-wr"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2"><span class="ms text-cg-60">help</span><span class="font-medium text-sm">Página no reconocida</span></div>${App.chip('rev')}</div><div class="text-xs text-cg-70 min-h-[32px] mono">${esc(d.origen)}</div><div class="flex gap-2"><a href="bandeja.html" class="h-8 px-3 bg-wr-tx text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Elegir tipo</a></div></div>`).join('')}</div>`;
+      ${otros.map(d => `<div class="anim bg-white p-4 flex flex-col gap-3 border-t-[3px] border-wr"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2"><span class="ms text-cg-60">help</span><span class="font-medium text-sm">Página no reconocida</span></div>${App.chip('rev')}</div><div class="text-xs text-cg-70 min-h-[32px] mono">${esc(d.origen)}</div><div class="flex gap-2"><a href="bandeja.html" class="h-8 px-3 bg-wr-tx text-white text-xs font-medium flex items-center gap-1"><span class="ms text-[15px]">rule</span>Elegir tipo</a></div></div>`).join('')}</div>
+      ${editar && guardadas().length ? `<div class="anim mt-4 bg-white px-4 py-3 text-xs text-cg-70 flex flex-wrap items-center gap-x-4 gap-y-2"><span class="flex items-center gap-1"><span class="ms text-[16px]">inventory_2</span>PDF cargados:</span>${guardadas().map(c => `<span class="flex items-center gap-2"><span class="mono">Carga #${c.id} · ${c.total_paginas} pág.${c.creado ? ' · ' + new Date(c.creado).toLocaleDateString('es-VE') : ''}</span><button data-mv-carga="${c.id}" class="text-ib-60 hover:underline flex items-center gap-1" title="Todo lo que se guardó de este PDF pasa al expediente de otro empleado"><span class="ms text-[15px]">move_up</span>Pasar a otro empleado</button></span>`).join('')}</div>` : ''}`;
     },
     familia: () => `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       ${e.conyuge ? `<div class="anim bg-white p-5"><div class="flex items-center gap-3 mb-3"><div class="w-10 h-10 bg-ib-10 text-ib-70 flex items-center justify-center"><span class="ms">favorite</span></div><div class="flex-1 min-w-0"><div class="text-[11px] uppercase tracking-wider text-cg-60">Cónyuge</div><div class="font-medium">${esc(e.conyuge.nombre)}</div></div>${editar ? `<button data-fam="${e.conyuge.id}" class="p-1 hover:bg-cg-10 text-cg-60" title="Editar"><span class="ms text-[18px]">edit</span></button>` : ''}</div><div class="flex items-center justify-between text-sm"><span class="mono text-xs">${esc(e.conyuge.ci) || '—'}</span>${App.chip(e.cells.matrimonio || 'na')}</div><div class="text-xs text-cg-60 mt-2">Soporte: acta de matrimonio o concubinato</div></div>` : ''}
@@ -131,7 +132,7 @@ App.ready(async D => {
         <button data-ver-comp="${c.id}" class="w-10 h-10 bg-ib-10 text-ib-60 flex items-center justify-center shrink-0" title="Ver"><span class="ms">${icono(c)}</span></button>
         <div class="flex-1 min-w-0"><button data-ver-comp="${c.id}" class="text-sm font-medium hover:text-ib-60 text-left truncate max-w-full">${esc(c.titulo)}</button>${c.descripcion ? `<div class="text-xs text-cg-70 truncate">${esc(c.descripcion)}</div>` : ''}
           <div class="text-[11px] text-cg-60 mono">${c.paginas} pág. · ${peso(c.bytes)} · ${esc(c.origen)} · ${new Date(c.creado).toLocaleDateString('es-VE')} · ${esc(c.subido_por)}</div></div>
-        ${editar ? `<div class="flex gap-1 opacity-60 group-hover:opacity-100"><button data-ed-comp="${c.id}" class="p-1.5 hover:bg-cg-20" title="Renombrar"><span class="ms text-[18px]">edit</span></button><button data-del-comp="${c.id}" class="p-1.5 hover:bg-er-bg hover:text-er" title="Quitar"><span class="ms text-[18px]">delete</span></button></div>` : ''}</div>`).join('')}</div>`
+        ${editar ? `<div class="flex gap-1 opacity-60 group-hover:opacity-100"><button data-mv-comp="${c.id}" class="p-1.5 hover:bg-cg-20" title="Pasar a otro empleado"><span class="ms text-[18px]">move_up</span></button><button data-ed-comp="${c.id}" class="p-1.5 hover:bg-cg-20" title="Renombrar"><span class="ms text-[18px]">edit</span></button><button data-del-comp="${c.id}" class="p-1.5 hover:bg-er-bg hover:text-er" title="Quitar"><span class="ms text-[18px]">delete</span></button></div>` : ''}</div>`).join('')}</div>`
       : '<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">folder_open</span>La carpeta de complemento está vacía.</div>'}`;
     },
     historial: () => {
@@ -165,6 +166,34 @@ App.ready(async D => {
     const li = $('lista');
     if (li) li.onclick = () => { const txt = `Documentos pendientes de ${e.nombre}:\n` + s.faltan.map(f => '- ' + f.label).join('\n'); try { navigator.clipboard.writeText(txt); } catch (err) {} App.toast('Lista copiada', 'ok', 'Pégala en un correo o mensaje para el empleado.'); };
     App.animate($('side'));
+  };
+
+  const guardadas = () => cargas.filter(c => c.estado === 'confirmada');
+
+  /* Pasar a otro empleado: lo que se guardó en el expediente equivocado */
+  const pasar = (url, que, detalle, alTerminar) => {
+    let elegido = null;
+    const ov = App.drawer('Pasar a otro empleado', `<div class="bg-cg-10 p-3 mb-4 text-sm"><div class="font-medium">${esc(que)}</div><div class="text-xs text-cg-70 mt-1">${esc(detalle)}</div></div>
+      <label class="block text-xs text-cg-70 mb-1">¿A qué empleado pertenece?</label><input id="mv-q" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mb-3" placeholder="Buscar por nombre, cédula o N° de empleado…" autocomplete="off"/>
+      <div id="mv-l" class="space-y-1 max-h-80 overflow-y-auto"></div>
+      <div class="text-xs text-cg-60 mt-3">Si la persona todavía no está registrada, regístrela primero en Empleados y vuelva aquí.</div>`,
+      `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="mv-ok" class="h-10 px-5 bg-ib-60 text-white text-sm disabled:opacity-40" disabled>Pasar</button>`);
+    const lista = () => {
+      const q = ov.querySelector('#mv-q').value.trim();
+      const xs = window.DATA.empleados.filter(x => x.id !== e.id && (!q || App.coincide(`${x.nombre} ${x.ci || ''} ${x.id}`, q))).slice(0, 30);
+      ov.querySelector('#mv-l').innerHTML = xs.map(x => `<button data-e="${esc(x.id)}" class="w-full text-left px-3 py-2 flex items-center gap-3 ${elegido === x.id ? 'bg-ib-10 ring-2 ring-ib-60' : 'bg-white hover:bg-cg-10 border border-cg-20'}"><span class="flex-1 min-w-0"><span class="block text-sm font-medium truncate">${esc(x.nombre)}</span><span class="block mono text-[11px] text-cg-60">${esc(App.num(x))}${x.ci ? ' · ' + esc(x.ci) : ''}</span></span>${elegido === x.id ? '<span class="ms text-ib-60">check_circle</span>' : ''}</button>`).join('') || '<div class="text-sm text-cg-60 p-3">Sin resultados.</div>';
+    };
+    ov.querySelector('#mv-q').oninput = lista;
+    ov.querySelector('#mv-l').onclick = ev => { const b = ev.target.closest('[data-e]'); if (!b) return; elegido = b.dataset.e; const ok = ov.querySelector('#mv-ok'); ok.disabled = false; ok.dataset.sure = ''; ok.textContent = 'Pasar'; lista(); };
+    ov.querySelector('#mv-ok').onclick = async () => {
+      const ok = ov.querySelector('#mv-ok'), dest = App.emp(elegido);
+      if (ok.dataset.sure !== '1') { ok.dataset.sure = '1'; ok.textContent = `¿Pasar a ${dest.nombre.split(' ')[0]}? Clic de nuevo`; return; }
+      ok.disabled = true;
+      try { await App.api(url, { method: 'POST', body: { empleado_id: elegido } }); App.closeDrawer(); App.toast(`Pasado al expediente de ${dest.nombre}`, 'ok', 'Queda anotado en el historial de los dos empleados.'); alTerminar(); }
+      catch (err) { ok.disabled = false; }
+    };
+    lista();
+    setTimeout(() => ov.querySelector('#mv-q').focus(), 50);
   };
 
   const refrescar = async () => { await Promise.all([App.reload(), cargar()]); e = App.emp(id); render(); };
@@ -280,6 +309,9 @@ App.ready(async D => {
   $('panel').addEventListener('click', ev => {
     if (ev.target.closest('[data-add-comp]')) { subirComp(); return; }
     const vc = ev.target.closest('[data-ver-comp]'); if (vc) { const c = comps.find(x => x.id === +vc.dataset.verComp); App.openDoc(null, c.titulo, `Complemento · ${c.nombre_original}`, App.url(`/api/complementos/${c.id}/archivo`)); return; }
+    const mc = ev.target.closest('[data-mv-comp]'); if (mc) { const c = comps.find(x => x.id === +mc.dataset.mvComp); pasar(`/api/complementos/${c.id}/mover`, c.titulo, 'Pasa a la carpeta de complemento del otro empleado.', () => { tab = 'complemento'; refrescar(); }); return; }
+    const md = ev.target.closest('[data-mv-doc]'); if (md) { const d = docs.find(x => x.id === +md.dataset.mvDoc), t = App.tipo(d.tipo); pasar(`/api/documentos/${d.id}/mover`, t ? t.nombre : 'Documento', `${d.origen || ''}${d.familiar_id ? ' · el hijo(a) o cónyuge del documento pasa con él' : ''}`, refrescar); return; }
+    const mg = ev.target.closest('[data-mv-carga]'); if (mg) { const c = cargas.find(x => x.id === +mg.dataset.mvCarga), n = docs.filter(d => d.carga_id === c.id).length; pasar(`/api/cargas/${c.id}/mover`, `Carga #${c.id} (${c.total_paginas} páginas)`, `Pasa todo lo que se guardó de este PDF${n ? ` (${n} documento${n > 1 ? 's' : ''})` : ''}, con los hijos o cónyuge que salieron de él, sus complementos y el cargo y fecha de ingreso tomados del contrato.`, refrescar); return; }
     const ec = ev.target.closest('[data-ed-comp]'); if (ec) { renombrarComp(comps.find(x => x.id === +ec.dataset.edComp)); return; }
     const dc = ev.target.closest('[data-del-comp]'); if (dc) {
       if (dc.dataset.sure !== '1') { dc.dataset.sure = '1'; dc.classList.add('text-er', 'bg-er-bg'); App.toast('Clic otra vez en la papelera para quitarlo', 'wr', 'El archivo se guarda en la carpeta de descartados.'); return; }

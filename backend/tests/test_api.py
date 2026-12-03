@@ -754,3 +754,42 @@ def test_cedula_propia_de_empleado_registrado_sin_cedula():
     paginas[1]["carnet"] = {}
     paginas[1]["texto"] = "V-5.310.152"
     assert cedula_propia([{"tipo": "cedula", "pages": [1]}, {"tipo": "cedula", "pages": [2]}], paginas, emp, []) == ""
+
+
+def test_pasar_carga_y_documentos_a_otro_empleado(client, ejemplos):
+    """Carga clasificada en el empleado equivocado: todo lo que salió de ella pasa al correcto, con sus archivos."""
+    from app.config import STORAGE_DIR
+    for eid, nombre in (("MOV-1", "Empleado Equivocado"), ("MOV-2", "Empleado Correcto")):
+        assert client.post("/api/empleados", json={"id": eid, "nombre": nombre}).status_code == 201
+    files = [("archivos", ("a.pdf", open(ejemplos / "Perez_Maria_PDF1.pdf", "rb"), "application/pdf")),
+             ("archivos", ("b.pdf", open(ejemplos / "Perez_Maria_PDF2.pdf", "rb"), "application/pdf"))]
+    cid = client.post("/api/cargas", data={"empleado_id": "MOV-1"}, files=files).json()["id"]
+    carga = client.get(f"/api/cargas/{cid}").json()
+    grupos = [dict(g, confirmado=True) for g in carga["grupos"]]
+    grupos[0]["fields"] = [["Tipo de contrato", "Tiempo indeterminado"], ["Fecha de inicio", "03/01/2022"], ["Cargo", "Analista"]]
+    grupos[-1].update(tipo="__complemento", fields=[["Título", "Varios"]])
+    assert client.post(f"/api/cargas/{cid}/confirmar", json={"grupos": grupos}).status_code == 200
+    antes = _emp(client, "MOV-1")
+    assert antes["ingreso"] == "2022-01-03" and antes["cargo"] == "Analista" and antes["hijos"]
+    n = len(client.get("/api/empleados/MOV-1/documentos").json())
+
+    assert client.post(f"/api/cargas/{cid}/mover", json={"empleado_id": "MOV-1"}).status_code == 400
+    r = client.post(f"/api/cargas/{cid}/mover", json={"empleado_id": "MOV-2"})
+    assert r.status_code == 200 and r.json()["documentos"] == n and r.json()["complementos"] == 1, r.text
+    uno, dos = _emp(client, "MOV-1"), _emp(client, "MOV-2")
+    assert not uno["ingreso"] and not uno["cargo"] and not uno["hijos"] and uno["pct"] == 0
+    assert dos["ingreso"] == "2022-01-03" and dos["cargo"] == "Analista" and len(dos["hijos"]) == len(antes["hijos"])
+    assert client.get("/api/empleados/MOV-1/documentos").json() == []
+    docs = client.get("/api/empleados/MOV-2/documentos").json()
+    assert len(docs) == n and all(d["tiene_archivo"] for d in docs)
+    assert client.get(f"/api/documentos/{docs[0]['id']}/pdf").content.startswith(b"%PDF")
+    assert not (STORAGE_DIR / "expedientes" / "MOV-1").exists() or not any((STORAGE_DIR / "expedientes" / "MOV-1").iterdir())
+    comp = client.get("/api/empleados/MOV-2/complementos").json()
+    assert len(comp) == 1 and client.get(f"/api/complementos/{comp[0]['id']}/archivo").status_code == 200
+
+    # un documento suelto y un complemento, de vuelta
+    r = client.post(f"/api/documentos/{docs[0]['id']}/mover", json={"empleado_id": "MOV-1"})
+    assert r.status_code == 200 and len(client.get("/api/empleados/MOV-1/documentos").json()) == 1
+    assert client.post(f"/api/complementos/{comp[0]['id']}/mover", json={"empleado_id": "MOV-1"}).status_code == 200
+    assert len(client.get("/api/empleados/MOV-1/complementos").json()) == 1
+    assert client.post(f"/api/documentos/{docs[0]['id']}/mover", json={"empleado_id": "NO-EXISTE"}).status_code == 404

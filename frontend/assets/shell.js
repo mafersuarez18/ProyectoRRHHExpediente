@@ -419,6 +419,26 @@
   App.solicitar = async (e, alerta) => {
     const doc = (App.tipo(alerta.tipo) || {}).nombre || 'Acta de matrimonio o concubinato';
     const txt = alerta.clave === 'contrato' ? `Estimado(a) ${e.nombre}:\n\n${alerta.detalle}\nPor favor, comuníquese con Recursos Humanos para la renovación de su contrato de trabajo.\n\nGracias.` : `Estimado(a) ${e.nombre}:\n\nEn su expediente está la cédula de su cónyuge o concubino(a)${e.conyuge ? ` (${e.conyuge.nombre})` : ''}, pero falta el soporte de la unión.\nPor favor, envíe a Recursos Humanos copia de: ${doc}.\n\nGracias.`;
+    return App.copiarSolicitud(e, txt, doc);
+  };
+  /* Lo que se le puede pedir al empleado: lo que le falta, salvo lo que se firma en la empresa (contrato, rutagrama, riesgos) */
+  App.NO_SE_SOLICITA = ['contrato', 'rutagrama', 'riesgo', 'vida', 'ivss'];
+  App.porSolicitar = e => {
+    const hijos = Object.fromEntries((e.hijos || []).map(h => [h.id, h.nombre]));
+    return (e.items || []).filter(i => i.st === 'falta' && !App.NO_SE_SOLICITA.includes(i.key)).map(i => {
+      const t = App.tipo(i.key) || {};
+      return i.hijo_id != null ? `${t.nombre || 'Partida de nacimiento'} de su hijo(a) ${hijos[i.hijo_id] || ''}`.trim() : (t.nombre || i.label);
+    });
+  };
+  /** Un solo mensaje con todos los documentos que le faltan (los de porSolicitar) */
+  App.solicitarFaltantes = e => {
+    const docs = App.porSolicitar(e);
+    if (!docs.length) { App.toast('No hay documentos por solicitar', 'info', 'Al empleado no le falta nada que deba entregar él.'); return Promise.resolve(false); }
+    const txt = `Estimado(a) ${e.nombre}:\n\nPara completar su expediente en Recursos Humanos, le agradecemos enviar copia de ${docs.length === 1 ? 'el siguiente documento' : 'los siguientes documentos'}:\n\n${docs.map(d => `• ${d}`).join('\n')}\n\nGracias.`;
+    return App.copiarSolicitud(e, txt, docs.join(', ').slice(0, 160));
+  };
+  /** Copia el texto (o lo muestra si el navegador no deja copiar) y deja constancia en el historial */
+  App.copiarSolicitud = async (e, txt, doc) => {
     let copiado = true;
     try { await navigator.clipboard.writeText(txt); } catch (err) { copiado = false; }
     if (!copiado) { App.drawer('Solicitud para el empleado', `<p class="text-sm text-cg-70 mb-3">Copie este texto y envíelo al empleado:</p><textarea rows="9" class="w-full p-3 bg-cg-10 text-sm">${App.esc(txt)}</textarea>`); }

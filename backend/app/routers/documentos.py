@@ -14,7 +14,7 @@ from ..db import get_db
 from ..models import Carga, Documento, Empleado, Familiar, TipoDocumento, Usuario
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import cargas as svc
-from ..services import pdf, repetidos
+from ..services import mover, pdf, repetidos
 from ..services.acciones import fecha_documento, registrar_anual, tipo_anual
 from ..services.completitud import ANUALES, BONOS, CEDULA_CONYUGE, documento_dict
 from ..services.identidad import identificar
@@ -150,6 +150,35 @@ def validar(doc_id: int, body: Validacion, db: Session = Depends(get_db), u: Usu
     registrar(db, u.usuario, "validacion", f"Validó {db.get(TipoDocumento, d.tipo_key).nombre}", d.empleado_id)
     db.commit()
     return documento_dict(d)
+
+
+class MoverIn(BaseModel):
+    empleado_id: str
+
+
+def destino_de(db: Session, body: MoverIn, actual: str | None) -> Empleado:
+    e = db.get(Empleado, body.empleado_id)
+    if not e:
+        raise HTTPException(404, "Empleado no encontrado")
+    if e.id == actual:
+        raise HTTPException(400, "Ya está en el expediente de ese empleado")
+    return e
+
+
+@router.post("/documentos/{doc_id}/mover")
+def mover_documento(doc_id: int, body: MoverIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Pasa un documento al expediente de otro empleado (se clasificó en el equivocado)."""
+    d = _doc(db, doc_id)
+    origen = db.get(Empleado, d.empleado_id)
+    e = destino_de(db, body, d.empleado_id)
+    viejos: list = []
+    mover.mover_documentos(db, [d], e, viejos)
+    nombre = d.tipo.nombre if d.tipo else "Documento"
+    registrar(db, u.usuario, "empleado", f"Pasó {nombre} #{d.id} al expediente de {e.nombre} ({e.id})", origen.id if origen else None)
+    registrar(db, u.usuario, "empleado", f"Recibió {nombre} #{d.id} desde el expediente de {origen.nombre if origen else '?'}", e.id)
+    db.commit()
+    mover.borrar_originales(viejos)
+    return {"ok": True, "empleado_id": e.id}
 
 
 @router.delete("/documentos/{doc_id}")
@@ -292,6 +321,23 @@ def asignar_empleado(carga_id: int, body: AsignarEmpleado, db: Session = Depends
     registrar(db, u.usuario, "carga", f"Asoció la carga #{c.id} ({c.total_paginas} páginas)", e.id)
     db.commit()
     return carga_dict(c)
+
+
+@router.post("/cargas/{carga_id}/mover")
+def mover_carga(carga_id: int, body: MoverIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Pasa una carga ya guardada, con todo lo que salió de ella, al expediente de otro empleado."""
+    c = _carga(db, carga_id)
+    if c.estado != "confirmada" or not c.empleado_id:
+        raise HTTPException(409, "Solo se puede pasar una carga ya revisada; si está por revisar, cambie el empleado en la revisión")
+    origen = db.get(Empleado, c.empleado_id)
+    e = destino_de(db, body, c.empleado_id)
+    viejos: list = []
+    r = mover.mover_carga(db, c, e, viejos)
+    registrar(db, u.usuario, "carga", f"Pasó la carga #{c.id} ({r['documentos']} documento(s)) al expediente de {e.nombre} ({e.id})", origen.id)
+    registrar(db, u.usuario, "carga", f"Recibió la carga #{c.id} ({r['documentos']} documento(s)) desde el expediente de {origen.nombre}", e.id)
+    db.commit()
+    mover.borrar_originales(viejos)
+    return {**r, "empleado_id": e.id}
 
 
 @router.get("/cargas/{carga_id}/pagina/{n}.png")

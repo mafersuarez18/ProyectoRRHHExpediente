@@ -37,6 +37,7 @@ ProyectoRRHHexpedientes/
 │   │       ├── manuscrito.py    lectura de escritura a mano (TrOCR local)
 │   │       ├── acciones.py      pasa un documento de acciones/bonos de un expediente a su año
 │   │       ├── identidad.py     propone de quién son los PDF subidos sin empleado
+│   │       ├── mover.py         Pasar cargas, documentos o complementos a otro expediente
 │   │       ├── numero.py        N° de empleado provisional (SN-…) y cambio de N°
 │   │       ├── requisitos.py    revisa que estén instaladas las tecnologías de lectura
 │   │       ├── pdf.py           texto, OCR local, miniaturas, separar páginas
@@ -225,6 +226,7 @@ La documentación interactiva de todos los endpoints está en http://127.0.0.1:8
 - [x] Pasar a PostgreSQL. **Pendiente:** programar el respaldo periódico (`tools\respaldar.ps1`) y guardarlo fuera del equipo.
 - [ ] Alembic para migraciones (hoy: `create_all` + columnas nuevas automáticas en `db.py`).
 - [x] En la revisión: separar, mover y girar páginas; vista previa grande.
+- [x] Pasar a otro empleado una carga ya guardada (con sus documentos, hijos, complementos y cargo/ingreso del contrato), un documento suelto o un complemento, si se guardó en el expediente equivocado.
 - [ ] Acelerar la lectura de lotes escritos a mano (leer varias páginas a la vez, como ya hacen los expedientes).
 - [ ] Copiar Tailwind y las fuentes al servidor para que el frontend funcione sin internet (hoy se cargan de un CDN).
 - [ ] Borrar la carpeta `prototipo/` cuando ya no se usen las presentaciones sin servidor (queda en el historial de git).

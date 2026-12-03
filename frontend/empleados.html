@@ -55,7 +55,7 @@
   </section>
 </div></main>
 
-<script src="assets/shell.js?v=9"></script>
+<script src="assets/shell.js?v=11"></script>
 <script>
 App.ready(async D => {
   const tb = document.getElementById('tb');
@@ -69,7 +69,7 @@ App.ready(async D => {
       : s.rev.length ? `<span class="text-wr-tx flex items-center gap-1"><span class="ms text-[13px]">schedule</span>${s.rev.length} por revisar</span>` : '<span class="text-ok-tx flex items-center gap-1"><span class="ms text-[13px]">check_circle</span>Expediente completo</span>';
     const kidState = e.hijos.map(h => App.kidState(h.nac));
     const kidTag = kidState.includes('pronto') ? '<span class="px-1.5 py-0.5 bg-wr-bg text-wr-tx text-[10px] font-bold">Cumple 23 pronto</span>' : kidState.includes('mayor') ? '<span class="px-1.5 py-0.5 bg-cg-20 text-cg-70 text-[10px] font-bold">Hijo ≥ 23</span>' : '';
-    const id = encodeURIComponent(e.id);
+    const id = encodeURIComponent(e.id), pedir = App.porSolicitar(e).length;
     return `<tr class="hover:bg-cg-10 transition-colors cursor-pointer group anim" data-id="${esc(e.id)}">
       <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-9 h-9 ${e.estado === 'Activo' ? 'bg-ib-10 text-ib-70' : 'bg-cg-20 text-cg-60'} flex items-center justify-center text-xs font-bold shrink-0">${App.initials(e.nombre)}</div><div class="min-w-0"><div class="font-medium truncate group-hover:text-ib-60 transition-colors">${esc(e.nombre)}</div><div class="text-xs text-cg-60 truncate">${esc(e.cargo)}${e.area ? ' · ' + esc(e.area) : ''}</div></div></div></td>
       <td class="px-4 py-3">${e.sin_cedula ? '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 bg-wr-bg text-wr-tx text-[11px] font-semibold" title="Se registró sin cédula: complétela en su expediente"><span class="ms text-[14px]">warning</span>Falta cédula</span>' : `<span class="mono text-xs bg-cg-10 px-2 py-0.5">${esc(e.ci)}</span>`}</td>
@@ -78,7 +78,7 @@ App.ready(async D => {
       <td class="px-4 py-3"><div class="flex items-center justify-between text-xs mb-1"><span class="font-semibold" style="color:${c === '#f1c21b' ? '#8a6100' : c}">${s.pct}%</span><span class="mono text-cg-60">${s.ok}/${s.total} documentos</span></div><div class="h-1.5 bg-cg-10"><div class="bar h-full" style="background:${c}" data-w="${s.pct}"></div></div><div class="text-[11px] mt-1 truncate">${note}</div></td>
       <td class="px-4 py-3"><div class="flex items-center gap-1.5"><span class="ms text-[16px] text-cg-50">family_restroom</span>${e.hijos.length}</div>${kidTag}</td>
       <td class="px-4 py-3">${e.estado === 'Activo' ? '<span class="px-2 py-0.5 bg-ok-bg text-ok-tx text-[11px] font-semibold">Activo</span>' : '<span class="px-2 py-0.5 bg-cg-20 text-cg-70 text-[11px] font-semibold">Egresado</span>'}</td>
-      <td class="px-4 py-3 text-right"><a href="expediente.html?id=${id}" class="inline-flex items-center gap-1 h-8 px-3 bg-cg-10 group-hover:bg-ib-60 group-hover:text-white text-xs font-medium transition-colors">Expediente<span class="ms text-[15px]">arrow_forward</span></a></td></tr>`;
+      <td class="px-4 py-3 text-right whitespace-nowrap">${pedir && App.puedeEditar() ? `<button data-sol="${esc(e.id)}" title="Copia un mensaje para el empleado con lo que le falta: ${esc(App.porSolicitar(e).join(', '))}" class="inline-flex items-center gap-1 h-8 px-3 mr-1 bg-ib-60 hover:bg-ib-hover text-white text-xs font-semibold"><span class="ms text-[15px]">content_copy</span>Copiar solicitud</button>` : ''}<a href="expediente.html?id=${id}" class="inline-flex items-center gap-1 h-8 px-3 bg-cg-10 group-hover:bg-ib-60 group-hover:text-white text-xs font-medium transition-colors">Expediente<span class="ms text-[15px]">arrow_forward</span></a></td></tr>`;
   };
 
   const POR_PAGINA = 25;
@@ -123,7 +123,7 @@ App.ready(async D => {
   render();
   ['q', 'f-estado', 'f-comp', 'f-civil', 'f-hijos'].forEach(id => $(id).addEventListener('input', () => { pagina = 1; render(); }));
   $('pager').addEventListener('click', ev => { const b = ev.target.closest('[data-pag]'); if (b) { pagina = +b.dataset.pag; render(); $('pager').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
-  tb.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) location.href = 'expediente.html?id=' + encodeURIComponent(tr.dataset.id); });
+  tb.addEventListener('click', e => { const sol = e.target.closest('[data-sol]'); if (sol) { App.solicitarFaltantes(App.emp(sol.dataset.sol)); return; } const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) location.href = 'expediente.html?id=' + encodeURIComponent(tr.dataset.id); });
 
   $('btn-exp').onclick = () => App.download('/api/empleados/exportar.xlsx', 'empleados.xlsx');
 

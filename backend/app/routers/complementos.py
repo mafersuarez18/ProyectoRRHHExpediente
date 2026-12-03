@@ -11,7 +11,7 @@ from ..config import STORAGE_DIR
 from ..db import get_db
 from ..models import Complemento, Empleado, Usuario
 from ..security import puede_editar, registrar, usuario_actual
-from ..services import pdf
+from ..services import mover, pdf
 
 router = APIRouter(prefix="/api", tags=["complementos"])
 MAX_MB = 50
@@ -104,6 +104,29 @@ def editar(cid: int, body: ComplementoPatch, db: Session = Depends(get_db), u: U
         setattr(c, k, v.strip() if isinstance(v, str) else v)
     registrar(db, u.usuario, "empleado", f"Editó «{c.titulo}» (complemento)", c.empleado_id)
     db.commit()
+    return complemento_dict(c)
+
+
+class MoverIn(BaseModel):
+    empleado_id: str
+
+
+@router.post("/complementos/{cid}/mover")
+def mover_a(cid: int, body: MoverIn, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+    """Pasa el documento a la carpeta de complemento de otro empleado."""
+    c = _comp(db, cid)
+    e = db.get(Empleado, body.empleado_id)
+    if not e:
+        raise HTTPException(404, "Empleado no encontrado")
+    if e.id == c.empleado_id:
+        raise HTTPException(400, "Ya está en el expediente de ese empleado")
+    origen = c.empleado_id
+    viejos: list = []
+    mover.mover_complemento(db, c, e, viejos)
+    registrar(db, u.usuario, "empleado", f"Pasó «{c.titulo}» (complemento) al expediente de {e.nombre} ({e.id})", origen)
+    registrar(db, u.usuario, "empleado", f"Recibió «{c.titulo}» (complemento) desde otro expediente", e.id)
+    db.commit()
+    mover.borrar_originales(viejos)
     return complemento_dict(c)
 
 
