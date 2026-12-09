@@ -155,14 +155,14 @@ def _firmas_ci(imagen, ws) -> str:
 def _linea_completa(imagen, x1, y1, x2, y2) -> tuple[str, str]:
     """Lee de corrido "Nombre Apellido C.I. V-12345678" y separa nombre y cédula."""
     t = _leer(imagen, (x1, y1, x2, y2))
-    m = re.search(r"(c\.?\s?[il1]\.?|v\s?-)|\d{3}", t, re.I)
+    m = re.search(r"\b(c\.?\s?[il1]\.?|v\s?-)|\d{3}", t, re.I)
     nombre = t[:m.start()] if m else t
     return manuscrito.nombre(nombre), _cedula(t[m.start():] if m else "")
 
 
 def _sin_senor(nombre: str) -> str:
     """Quita "Señor"/"Sr." si quedó dentro del recorte."""
-    return re.sub(r"^(se[nñ]or|senior|sr|sra)\s*", "", nombre, flags=re.I).strip()
+    return re.sub(r"^(se[nñ]or|senior|sr|sra)\b\s*", "", nombre, flags=re.I).strip()
 
 
 def _carta(imagen, ws) -> dict:

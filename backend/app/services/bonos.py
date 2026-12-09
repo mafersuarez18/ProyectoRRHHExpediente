@@ -14,6 +14,36 @@ from . import hojas, pdf
 from .clasificador import cedulas, formato_cedula, normalizar, similitud
 
 log = logging.getLogger("rrhh.bonos")
+RE_ANIO = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
+
+
+def repartir_por_anio(ruta, anios: list[int]) -> dict[int, list[int]] | None:
+    """PDF de UN empleado con recibos de varios años mezclados: a qué año va cada página (índices desde 0).
+
+    Cada hoja va al año (de los indicados) que más se nombra en ella (si empatan, el más reciente); la que no nombra ninguno (segunda hoja,
+    reverso en blanco) sigue al año de la anterior, y las primeras sin año, al de la primera que sí lo tenga.
+    None si no se reconoce ningún año en todo el PDF (entonces no se reparte)."""
+    from concurrent.futures import ThreadPoolExecutor
+    n = pdf.contar_paginas_pdfium(ruta)
+    with ThreadPoolExecutor(pdf.HILOS_OCR) as hilos:
+        textos = [p.get("texto", "") for p in hilos.map(lambda i: pdf.leer_pagina(ruta, i), range(n))]
+    de_pagina: list[int | None] = []
+    for t in textos:
+        cuenta = {a: 0 for a in anios}
+        for m in RE_ANIO.finditer(t):
+            if int(m.group(1)) in cuenta:
+                cuenta[int(m.group(1))] += 1
+        mejor = max(anios, key=lambda a: (cuenta[a], a))  # empate: el más reciente (el viejo suele ser una fecha de referencia)
+        de_pagina.append(mejor if cuenta[mejor] else None)
+    primero = next((a for a in de_pagina if a is not None), None)
+    if primero is None:
+        return None
+    reparto: dict[int, list[int]] = {a: [] for a in anios}
+    actual = primero
+    for i, a in enumerate(de_pagina):
+        actual = a if a is not None else actual
+        reparto[actual].append(i)
+    return reparto
 RE_CI_DUDOSA = re.compile(r"\b[VE]\s*[-.]?\s*[\dOo?]{1,2}\.?[\dOo?]{3}\.?[\dOo?]{2,3}\??", re.I)
 
 

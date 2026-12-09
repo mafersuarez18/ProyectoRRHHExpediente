@@ -34,7 +34,7 @@ TIPOS = [
     # Recibos de bono que vengan dentro del expediente: al confirmarlos pasan a Bonos (por año), no al checklist.
     # Palabras clave específicas a propósito: "bono vacacional" suelto también aparece en las cláusulas del contrato.
     ("bonos", "Recibo de bono", "Recibo bono", "payments", "opcional", "1–2",
-     ["Recibo de bono", "Recibo de pago de bono"], ["Tipo de bono", "Fecha"], ""),
+     ["Recibo de bono", "Recibo de pago de bono"], ["Tipo de bono", "Año"], ""),
     ("matrimonio", "Acta de matrimonio o concubinato", "Acta matrimonio", "favorite", "casado", "1–2",
      ["Acta de matrimonio", "Registro Civil", "contrayentes", "Acta de concubinato", "unión estable de hecho"], ["Nombre del cónyuge", "Cédula del cónyuge", "Fecha"], "Paquete Seguro de Vida"),
     # Sin palabras clave: se reconoce porque es una cédula que no es la del empleado (ver services/cargas.py)
@@ -164,7 +164,7 @@ def sembrar_demo(db: Session) -> None:
             if y < max(2018, e.fecha_ingreso.year) or (e.estado == "Egresado" and y > 2024):
                 continue
             pag = (sum(map(ord, eid + str(y))) % 50) + 2
-            db.add(Bono(lote_id=l.id, anio=y, tipo=tipo, fecha=date(y, 7, 15), pagina=pag, empleado_id=eid, nombre_leido=e.nombre,
+            db.add(Bono(lote_id=l.id, anio=y, tipo=tipo, fecha=None, pagina=pag, empleado_id=eid, nombre_leido=e.nombre,
                         cedula_leida=e.cedula, coincidencia=100))
     for y, nom, ci, tipo, pag, sug, coin in SIN_ASIGNAR:
         l = lotes.get((y, tipo))

@@ -156,6 +156,12 @@ def extraer_campo(texto: str, campo: str, cedula_empleado: str = "") -> str:
         elif cedula_empleado in cs:
             return cedula_empleado
         return cs[0] if cs else ""
+    if nc in ("ano", "año"):  # bonos: solo el año (de "Año: 2019" o de la fecha del recibo)
+        fs = fechas(valor) or ([] if re.search(r"\b(19[5-9]\d|20\d\d)\b", valor) else fechas(texto))
+        if fs:
+            return fs[0][1][-4:]
+        m = re.search(r"\b(19[5-9]\d|20\d\d)\b", valor)
+        return m.group(1) if m else ""
     if "fecha" in nc and nc.endswith(" fin"):  # solo si viene con su etiqueta; lo demás lo calcula el autollenado
         return fechas(valor)[0][1] if fechas(valor) else ""
     if "fecha" in nc and ("inicio" in nc or "ingreso" in nc):

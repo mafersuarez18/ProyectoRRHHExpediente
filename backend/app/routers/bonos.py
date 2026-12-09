@@ -14,7 +14,7 @@ from ..models import Accion, Ajuste, AnioAccion, AnioBono, Bono, Empleado, LoteA
 from ..security import puede_editar, registrar, usuario_actual
 from ..services import pdf
 from ..services import hojas
-from ..services.bonos import procesar_lote, unir_contiguos
+from ..services.bonos import procesar_lote, repartir_por_anio, unir_contiguos
 from ..services.clasificador import formato_cedula
 from .empleados import EmpleadoIn, crear_empleado
 
@@ -230,7 +230,7 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         if not e:
             raise HTTPException(404, "Empleado no encontrado")
         f = None
-        if fecha:
+        if fecha and clase != "bono":  # de los bonos solo se guarda el año
             if len(anios) > 1:
                 raise HTTPException(400, "Con varios años no se indica una fecha: deje la fecha vacía")
             try:
@@ -252,14 +252,43 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
             (STORAGE_DIR / ruta).write_bytes(contenido)
             lote.archivo = ruta.as_posix()
             lote.paginas = lote.procesadas = pdf.contar_paginas(STORAGE_DIR / ruta)
-        regs = [Registro(lote_id=lote.id if lote else None, anio=a, tipo=tipo_bono, fecha=f, pagina=1,
-                         pagina_fin=lote.paginas if lote and lote.paginas > 1 else None, empleado_id=e.id,
-                         nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100) for a in anios]
+
+        def nuevo(a: int, lt, n: int):
+            return Registro(lote_id=lt.id if lt else None, anio=a, tipo=tipo_bono, fecha=f, pagina=1,
+                            pagina_fin=n if lt and n > 1 else None, empleado_id=e.id,
+                            nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100)
+
+        # Recibos de varios años en un mismo PDF: cada año se queda solo con sus hojas
+        reparto = repartir_por_anio(STORAGE_DIR / lote.archivo, anios) if lote and len(anios) > 1 and lote.paginas > 1 else None
+        if reparto:
+            original, regs = STORAGE_DIR / lote.archivo, []
+            for a in anios:
+                hojas_ = reparto[a]
+                if not hojas_:
+                    regs.append(nuevo(a, None, 0))
+                    continue
+                lt = Lote(anio=a, tipo_bono=tipo_bono, nombre_archivo=lote.nombre_archivo, estado="listo",
+                          paginas=len(hojas_), procesadas=len(hojas_))
+                db.add(lt)
+                db.flush()
+                ruta_a = Path(carpeta) / str(a) / f"{lt.id:05d}_{e.id}_{a}.pdf"
+                pdf.extraer_paginas([(original, i) for i in hojas_], STORAGE_DIR / ruta_a)
+                lt.archivo = ruta_a.as_posix()
+                regs.append(nuevo(a, lt, len(hojas_)))
+            db.delete(lote)  # el PDF completo ya quedó repartido por año
+        else:
+            regs = [nuevo(a, lote, lote.paginas if lote else 0) for a in anios]
         db.add_all(regs)
         lista = ", ".join(map(str, anios))
-        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {lista}{' con soporte PDF' if lote else ' (sin PDF)'}", e.id)
+        detalle = "; ".join(f"{a}: " + (f"págs. {', '.join(str(i + 1) for i in reparto[a])}" if reparto[a] else "sin hojas en el PDF")
+                            for a in anios) if reparto else ""
+        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {lista}{' con soporte PDF' if lote else ' (sin PDF)'}{f' repartido por año ({detalle})' if detalle else ''}", e.id)
         db.commit()
-        return {"id": regs[0].id, "ids": [r.id for r in regs], "anios": anios}
+        if reparto:
+            original.unlink(missing_ok=True)
+        return {"id": regs[0].id, "ids": [r.id for r in regs], "anios": anios,
+                "reparto": {str(a): [i + 1 for i in reparto[a]] for a in anios} if reparto else None,
+                "sin_repartir": bool(lote and len(anios) > 1 and lote.paginas > 1 and not reparto)}
 
     @router.delete("/{bono_id}")
     def borrar_bono(bono_id: int, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):

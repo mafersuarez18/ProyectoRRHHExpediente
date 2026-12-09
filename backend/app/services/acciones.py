@@ -28,12 +28,18 @@ ANUALES = {
 
 
 def fecha_documento(datos: dict, clave: str = ACCIONES) -> date | int:
-    """La fecha (dd/mm/aaaa) del documento o, si solo se sabe el año, el año (aaaa) como entero."""
-    valor = (next((v for k, v in (datos or {}).items() if "fecha" in k.lower() and v and v.strip()), "")
-             or next((v for k, v in (datos or {}).items() if k.lower().startswith(("año", "ano")) and v and v.strip()), "")).strip()
+    """La fecha (dd/mm/aaaa) del documento o, si solo se sabe el año, el año (aaaa) como entero.
+    De los bonos solo se guarda el año: si viene la fecha completa, se toma su año."""
+    valor = (next((v for k, v in (datos or {}).items() if k.lower().startswith(("año", "ano")) and v and v.strip()), "")
+             or next((v for k, v in (datos or {}).items() if "fecha" in k.lower() and v and v.strip()), "")).strip()
     hoy = date.today().year
     if re.fullmatch(r"\d{4}", valor) and 1950 <= int(valor) <= hoy + 1:
         return int(valor)
+    if clave == BONOS:
+        m = re.search(r"\b(19[5-9]\d|20\d\d)\b", valor)
+        if m and int(m.group(1)) <= hoy + 1:
+            return int(m.group(1))
+        raise ValueError("Falta el año (aaaa) del bono: con él se sabe a qué año pertenece")
     m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", valor)
     try:
         f = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))

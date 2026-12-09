@@ -51,7 +51,7 @@ def anuales_iguales(db, clave: str, emp_id: str, datos: dict, texto: str = "") -
     """Registros anuales ya guardados que cubren lo mismo: acciones con la misma fecha; bonos con la misma fecha y tipo."""
     if clave == ACCIONES:
         return acciones_iguales(db, emp_id, datos)
-    q = _misma_fecha(db.query(Bono).filter_by(empleado_id=emp_id), Bono, fecha_documento(datos, BONOS))
+    q = db.query(Bono).filter_by(empleado_id=emp_id, anio=fecha_documento(datos, BONOS))  # de los bonos solo cuenta el año
     tipo = tipo_anual(datos, BONOS, texto)
     return [b for b in q if not tipo or normalizar(b.tipo) == normalizar(tipo)]
 

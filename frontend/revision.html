@@ -42,7 +42,7 @@
   </div>
 </div></main>
 
-<script src="assets/shell.js?v=11"></script>
+<script src="assets/shell.js?v=12"></script>
 <script>
 App.ready(async D => {
   document.body.insertAdjacentHTML('beforeend', `<datalist id="tipos-bono">${D.tiposBono.map(t => `<option value="${App.esc(t)}">`).join('')}</datalist>`);
@@ -139,9 +139,16 @@ App.ready(async D => {
     if (!ANUAL[g.tipo]) return;
     if (g.tipo === 'bonos' && !g.fields.some(f => /^tipo/i.test(f[0]))) g.fields.unshift(['Tipo de bono', D.tiposBono[0]]);
     if (g.tipo === 'bonos') { const t = g.fields.find(f => /^tipo/i.test(f[0])); if (!t[1].trim()) t[1] = D.tiposBono[0]; }
-    if (!g.fields.some(f => /fecha/i.test(f[0]))) g.fields.push(['Fecha', '']);
-    if (!App.anioOFecha(g.fields.find(f => /fecha/i.test(f[0]))[1])) g.ok = false;
+    if (g.tipo === 'bonos') { // de los bonos solo se guarda el año
+      const f = campoAnual(g);
+      if (f) g.fields = g.fields.filter(x => x === f || !/fecha|^año/i.test(x[0]));
+      if (f && f[0] !== 'Año') { f[0] = 'Año'; f[1] = App.anioDe(f[1]) || f[1]; }
+      if (!f) g.fields.push(['Año', '']);
+    } else if (!g.fields.some(f => /fecha/i.test(f[0]))) g.fields.push(['Fecha', '']);
+    if (!anualValido(g)) g.ok = false;
   };
+  function campoAnual(g) { return g.tipo === 'bonos' ? g.fields.find(f => /^año/i.test(f[0])) || g.fields.find(f => /fecha/i.test(f[0])) : g.fields.find(f => /fecha/i.test(f[0])); }
+  function anualValido(g) { const v = (campoAnual(g) || [, ''])[1]; return g.tipo === 'bonos' ? App.soloAnio(v) : App.anioOFecha(v); }
   G.forEach(anualCompleto);
   let sel = { g: G[0].id, p: G[0].pages[0] }, zoom = 1, rot = 0, first = true;
   const pageOf = p => G.find(g => g.pages.includes(p));
@@ -161,7 +168,7 @@ App.ready(async D => {
   // mismo documento anual: misma fecha o, si solo se sabe el año, del mismo año y sin fecha
   const mismaFecha = (r, v) => /^\d{4}$/.test((v || '').trim()) ? !r.fecha && r.anio === +v.trim() : !!r.fecha && r.fecha === App.fromDMY(v);
   const previos = g => g.discarded || !g.tipo ? [] : g.tipo === 'acciones' ? accs.filter(a => mismaFecha(a, dato(g, 'Fecha')))
-    : g.tipo === 'bonos' ? bons.filter(b => mismaFecha(b, dato(g, 'Fecha')) && (!tipoBono(g) || App.norm(b.tipo) === App.norm(tipoBono(g))))
+    : g.tipo === 'bonos' ? bons.filter(b => b.anio === +dato(g, 'Año') && (!tipoBono(g) || App.norm(b.tipo) === App.norm(tipoBono(g))))
     : esHijo(g.tipo) && !g.familiar_id ? [] : docs.filter(d => d.estado === 'ok' && d.tipo === g.tipo && d.carga_id !== carga.id && (esHijo(g.tipo) ? d.familiar_id === g.familiar_id : true));
   const renovable = (g, p) => g.tipo === 'contrato' && [g, ...p].some(determinado);
   // Renovación sugerida: el anterior era a tiempo determinado y el nuevo empieza en otra fecha
@@ -352,7 +359,7 @@ App.ready(async D => {
       if (previos(g).length && !g.rep) { App.toast('Este documento ya existe', 'wr', 'Elija si reemplazarlo o dejar el viejo.'); return; }
       const vacio = g.fields.find(f => !f[1].trim() && !oculto(g, f[0]));
       if (esHijo(g.tipo) && !App.fromDMY((g.fields.find(f => /nacimiento/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba la fecha de nacimiento (dd/mm/aaaa)', 'wr'); return; }
-      if (ANUAL[g.tipo] && !App.anioOFecha((g.fields.find(f => /fecha/i.test(f[0])) || [, ''])[1])) { App.toast('Escriba el año (aaaa) o la fecha (dd/mm/aaaa)', 'wr', `Con eso se sabe a qué año de ${ANUAL[g.tipo]} pertenece.`); return; }
+      if (ANUAL[g.tipo] && !anualValido(g)) { App.toast(g.tipo === 'bonos' ? 'Escriba el año del bono (aaaa)' : 'Escriba el año (aaaa) o la fecha (dd/mm/aaaa)', 'wr', `Con eso se sabe a qué año de ${ANUAL[g.tipo]} pertenece.`); return; }
       if (g.tipo === 'bonos' && !tipoBono(g).trim()) { App.toast('Escriba el tipo de bono', 'wr', `Por ejemplo: ${D.tiposBono[0]}.`); return; }
       g.ok = true; App.toast(esHijo(g.tipo) ? 'Hijo confirmado' : 'Documento confirmado', 'ok', vacio ? `Ojo: «${vacio[0]}» quedó vacío.` : g.label); render(); return;
     }

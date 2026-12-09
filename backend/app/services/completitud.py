@@ -15,7 +15,7 @@ ACCIONES = "acciones"  # se reconoce en las cargas, pero se guarda por año (tab
 BONOS = "bonos"  # igual: los recibos de bono del expediente van al registro anual de bonos
 ANUALES = (ACCIONES, BONOS)
 # Campos que acciones y bonos necesitan siempre para guardarse en su año, aunque en Configuración se hayan quitado
-CAMPOS_ANUALES = {ACCIONES: ["Fecha"], BONOS: ["Tipo de bono", "Fecha"]}
+CAMPOS_ANUALES = {ACCIONES: ["Fecha"], BONOS: ["Tipo de bono", "Año"]}
 
 
 def tiene_cedula_conyuge(e: Empleado) -> bool:
@@ -87,6 +87,8 @@ def iso(d: date | None) -> str | None:
 
 def _campos(t: TipoDocumento) -> list[str]:
     campos = list(t.campos or [])
+    if t.key == BONOS:  # de los bonos solo se guarda el año, nunca la fecha
+        campos = [c for c in campos if "fecha" not in c.lower()]
     for c in CAMPOS_ANUALES.get(t.key, []):
         if not any(x.lower().startswith(c.split()[0].lower()) for x in campos):
             campos.append(c)

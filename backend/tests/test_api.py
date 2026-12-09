@@ -113,8 +113,7 @@ def test_bono_individual_con_y_sin_pdf(client, ejemplos):
     bonos = client.get("/api/empleados/IBM-0640/bonos").json()
     assert len(bonos) == antes + 2
     nuevo = next(b for b in bonos if b["id"] == r.json()["id"])
-    assert nuevo["tiene_archivo"] and nuevo["fecha"] == "2026-11-20"
-    assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": 2024, "tipo_bono": "X", "fecha": "2026-01-01"}).status_code == 400
+    assert nuevo["tiene_archivo"] and nuevo["anio"] == 2026 and nuevo["fecha"] is None  # de los bonos solo se guarda el año
     assert client.delete(f"/api/bonos/{r2.json()['id']}").status_code == 200
     assert len(client.get("/api/empleados/IBM-0640/bonos").json()) == antes + 1
 
@@ -127,7 +126,6 @@ def test_bono_individual_varios_anios(client):
     assert r.json()["anios"] == [2010, 2012, 2013]
     nuevos = [b for b in client.get("/api/empleados/IBM-0640/bonos").json() if b["id"] not in antes]
     assert sorted(b["anio"] for b in nuevos) == [2010, 2012, 2013] and all(not b["fecha"] for b in nuevos)
-    assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": "2010, 2011", "tipo_bono": "X", "fecha": "2010-05-01"}).status_code == 400
     assert client.post("/api/bonos/individual", data={"empleado_id": "IBM-0640", "anio": "dos mil", "tipo_bono": "X"}).status_code == 400
     assert client.get("/api/bootstrap").json()["tiposBono"] == ["Bono no salarial"]
     for b in nuevos:  # no dejar años viejos que cambien lo que ven las otras pruebas
@@ -557,8 +555,8 @@ def test_recibo_de_bono_en_el_expediente_va_a_bonos(client, tmp_path):
     r = client.post("/api/cargas", data={"empleado_id": "IBM-0640"}, files=[("archivos", ("recibo.pdf", open(ruta, "rb"), "application/pdf"))])
     g = client.get(f"/api/cargas/{r.json()['id']}").json()["grupos"]
     assert [x["tipo"] for x in g] == ["bonos"]
-    assert dict(g[0]["fields"]) == {"Tipo de bono": "Bono no salarial", "Fecha": "15/07/2024"}
-    # el demo ya tiene ese mismo bono (no salarial, 15/07/2024) sin PDF: se detecta como repetido y se pregunta
+    assert dict(g[0]["fields"]) == {"Tipo de bono": "Bono no salarial", "Año": "2024"}  # del bono solo se toma el año
+    # el demo ya tiene un bono no salarial de 2024 sin PDF: se detecta como repetido y se pregunta
     url = f"/api/cargas/{r.json()['id']}/confirmar"
     r2 = client.post(url, json={"grupos": [dict(g[0], confirmado=True)]})
     assert r2.status_code == 409 and "Recibo de bono" in r2.json()["detail"]
@@ -567,7 +565,7 @@ def test_recibo_de_bono_en_el_expediente_va_a_bonos(client, tmp_path):
     despues = client.get("/api/empleados/IBM-0640/bonos").json()
     assert len(despues) == len(antes)  # reemplazó el registro viejo, no lo duplicó
     nuevo = [b for b in despues if b["id"] not in {x["id"] for x in antes}]
-    assert len(nuevo) == 1 and nuevo[0]["tipo"] == "Bono no salarial" and nuevo[0]["fecha"] == "2024-07-15" and nuevo[0]["tiene_archivo"]
+    assert len(nuevo) == 1 and nuevo[0]["tipo"] == "Bono no salarial" and nuevo[0]["anio"] == 2024 and nuevo[0]["fecha"] is None and nuevo[0]["tiene_archivo"]
     # no cuenta para el checklist ni aparece en documentos faltantes
     assert "bonos" not in client.get("/api/empleados/IBM-0640").json()["cells"] or client.get("/api/empleados/IBM-0640").json()["cells"]["bonos"] == "na"
 
@@ -793,3 +791,41 @@ def test_pasar_carga_y_documentos_a_otro_empleado(client, ejemplos):
     assert client.post(f"/api/complementos/{comp[0]['id']}/mover", json={"empleado_id": "MOV-1"}).status_code == 200
     assert len(client.get("/api/empleados/MOV-1/complementos").json()) == 1
     assert client.post(f"/api/documentos/{docs[0]['id']}/mover", json={"empleado_id": "NO-EXISTE"}).status_code == 404
+
+
+def test_bono_solo_guarda_el_anio():
+    """De los bonos solo interesa el año: si se escribe la fecha completa se toma su año; sin año no se guarda."""
+    import pytest
+    from app.services.acciones import ACCIONES, BONOS, fecha_documento
+    assert fecha_documento({"Año": "2019"}, BONOS) == 2019
+    assert fecha_documento({"Fecha": "15/07/2019"}, BONOS) == 2019
+    with pytest.raises(ValueError):
+        fecha_documento({"Año": ""}, BONOS)
+    assert fecha_documento({"Fecha": "15/07/2019"}, ACCIONES).year == 2019  # las acciones conservan la fecha
+
+
+def test_pdf_de_bonos_de_varios_anios_se_reparte_por_anio(client, tmp_path):
+    """Un PDF de UN empleado con recibos de varios años: cada año se queda solo con sus hojas (no con el PDF completo)."""
+    from fpdf import FPDF
+    from pypdf import PdfReader
+    d = FPDF()
+    for lineas in (["RECIBO DE BONO NO SALARIAL", "Periodo 2019", "Fecha: 15/07/2019"], ["continuacion del recibo", "firma del trabajador"],
+                   ["RECIBO DE BONO NO SALARIAL", "Periodo 2021"], ["RECIBO DE BONO NO SALARIAL", "Fecha: 10/08/2023"]):
+        d.add_page(); d.set_font("Helvetica", size=12)
+        for l in lineas:
+            d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "bonos_mezclados.pdf"
+    d.output(str(ruta))
+    antes = {b["id"] for b in client.get("/api/empleados/IBM-0511/bonos").json()}
+    r = client.post("/api/bonos/individual", data={"empleado_id": "IBM-0511", "anio": "2019, 2021, 2023, 2025", "tipo_bono": "Bono no salarial"},
+                    files={"archivo": ("bonos_mezclados.pdf", open(ruta, "rb"), "application/pdf")})
+    assert r.status_code == 201, r.text
+    assert r.json()["reparto"] == {"2019": [1, 2], "2021": [3], "2023": [4], "2025": []} and not r.json()["sin_repartir"]
+    nuevos = {b["anio"]: b for b in client.get("/api/empleados/IBM-0511/bonos").json() if b["id"] not in antes}
+    assert sorted(nuevos) == [2019, 2021, 2023, 2025]
+    assert not nuevos[2025]["tiene_archivo"]
+    for anio, hojas in ((2019, 2), (2021, 1), (2023, 1)):
+        pdf_ = client.get(f"/api/bonos/{nuevos[anio]['id']}/pdf")
+        assert pdf_.status_code == 200 and len(PdfReader(__import__("io").BytesIO(pdf_.content)).pages) == hojas
+    for b in nuevos.values():
+        client.delete(f"/api/bonos/{b['id']}")
