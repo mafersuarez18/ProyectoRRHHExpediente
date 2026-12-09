@@ -17,13 +17,19 @@ log = logging.getLogger("rrhh.bonos")
 RE_ANIO = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
 
 
-def repartir_por_anio(ruta, anios: list[int]) -> dict[int, list[int]] | None:
+def repartir_por_anio(ruta, anios: list[int] | None = None, desde: int | None = None) -> dict[int, list[int]] | None:
     """PDF de UN empleado con recibos de varios años mezclados: a qué año va cada página (índices desde 0).
 
     Cada hoja va al año (de los indicados) que más se nombra en ella (si empatan, el más reciente); la que no nombra ninguno (segunda hoja,
     reverso en blanco) sigue al año de la anterior, y las primeras sin año, al de la primera que sí lo tenga.
+    Sin años indicados, el sistema los identifica: vale cualquier año desde `desde` (p. ej. el de ingreso) hasta el próximo, y el
+    resultado trae solo los años encontrados.
     None si no se reconoce ningún año en todo el PDF (entonces no se reparte)."""
     from concurrent.futures import ThreadPoolExecutor
+    from datetime import date
+    detectar = not anios
+    if detectar:
+        anios = list(range(max(1990, desde or 1990), date.today().year + 2))
     n = pdf.contar_paginas_pdfium(ruta)
     with ThreadPoolExecutor(pdf.HILOS_OCR) as hilos:
         textos = [p.get("texto", "") for p in hilos.map(lambda i: pdf.leer_pagina(ruta, i), range(n))]
@@ -43,7 +49,7 @@ def repartir_por_anio(ruta, anios: list[int]) -> dict[int, list[int]] | None:
     for i, a in enumerate(de_pagina):
         actual = a if a is not None else actual
         reparto[actual].append(i)
-    return reparto
+    return {a: p for a, p in reparto.items() if p} if detectar else reparto
 RE_CI_DUDOSA = re.compile(r"\b[VE]\s*[-.]?\s*[\dOo?]{1,2}\.?[\dOo?]{3}\.?[\dOo?]{2,3}\??", re.I)
 
 

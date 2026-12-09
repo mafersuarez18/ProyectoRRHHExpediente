@@ -221,14 +221,19 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         return {"ok": True}
 
     @router.post("/individual", status_code=201)
-    async def bono_individual(empleado_id: str = Form(...), anio: str = Form(...), tipo_bono: str = Form(...), fecha: str = Form(""),
+    async def bono_individual(empleado_id: str = Form(...), anio: str = Form(""), tipo_bono: str = Form(...), fecha: str = Form(""),
                               archivo: UploadFile | None = File(None), db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
         """Registra un bono (o acción) de UN empleado (ya se sabe a quién pertenece), en uno o varios años
-        ("2019", "2019, 2021", "2015-2018"): un mismo soporte puede cubrir varios años. El PDF es opcional."""
-        anios = _anios(anio)
+        ("2019", "2019, 2021", "2015-2018"): un mismo soporte puede cubrir varios años. El PDF es opcional.
+        En los bonos con PDF el año también es opcional: si no se escribe, se identifica leyendo el PDF."""
         e = db.get(Empleado, empleado_id)
         if not e:
             raise HTTPException(404, "Empleado no encontrado")
+        tiene_pdf = archivo is not None and bool(archivo.filename)
+        identificar = not (anio or "").strip()
+        if identificar and (clase != "bono" or not tiene_pdf):
+            raise HTTPException(400, "Escriba el año" if clase != "bono" else "Sin PDF hay que escribir el año: sin él no hay de dónde identificarlo")
+        anios = [] if identificar else _anios(anio)
         f = None
         if fecha and clase != "bono":  # de los bonos solo se guarda el año
             if len(anios) > 1:
@@ -240,26 +245,44 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
             if f.year != anios[0]:
                 raise HTTPException(400, "La fecha no corresponde al año indicado")
         lote = None
-        if archivo is not None and archivo.filename:
+        if tiene_pdf:
             contenido = await archivo.read()
             if not contenido.startswith(b"%PDF"):
                 raise HTTPException(400, f"«{archivo.filename}» no es un PDF")
-            lote = Lote(anio=anios[0], tipo_bono=tipo_bono, nombre_archivo=Path(archivo.filename).name, estado="listo")
+            lote = Lote(anio=anios[0] if anios else date.today().year, tipo_bono=tipo_bono, nombre_archivo=Path(archivo.filename).name, estado="listo")
             db.add(lote)
             db.flush()
-            ruta = Path(carpeta) / str(anios[0]) / f"{lote.id:05d}_{e.id}_{Path(archivo.filename).name}"
+            ruta = Path(carpeta) / (str(anios[0]) if anios else "por_identificar") / f"{lote.id:05d}_{e.id}_{Path(archivo.filename).name}"
             (STORAGE_DIR / ruta).parent.mkdir(parents=True, exist_ok=True)
             (STORAGE_DIR / ruta).write_bytes(contenido)
             lote.archivo = ruta.as_posix()
             lote.paginas = lote.procesadas = pdf.contar_paginas(STORAGE_DIR / ruta)
+
+        reparto = None
+        if identificar:  # el sistema identifica los años leyendo el PDF
+            desde = e.fecha_ingreso.year - 1 if e.fecha_ingreso else None
+            reparto = repartir_por_anio(STORAGE_DIR / lote.archivo, None, desde)
+            if not reparto:
+                (STORAGE_DIR / lote.archivo).unlink(missing_ok=True)
+                db.rollback()
+                raise HTTPException(400, "No se pudo identificar el año en el PDF: escríbalo en «Año(s)»")
+            anios = sorted(reparto)
+            if len(anios) == 1:  # un solo año: el PDF completo va a ese año
+                reparto = None
+                lote.anio = anios[0]
+                ruta = Path(carpeta) / str(anios[0]) / Path(lote.archivo).name
+                (STORAGE_DIR / ruta).parent.mkdir(parents=True, exist_ok=True)
+                (STORAGE_DIR / lote.archivo).replace(STORAGE_DIR / ruta)
+                lote.archivo = ruta.as_posix()
+        # Recibos de varios años en un mismo PDF: cada año se queda solo con sus hojas
+        elif lote and len(anios) > 1 and lote.paginas > 1:
+            reparto = repartir_por_anio(STORAGE_DIR / lote.archivo, anios)
 
         def nuevo(a: int, lt, n: int):
             return Registro(lote_id=lt.id if lt else None, anio=a, tipo=tipo_bono, fecha=f, pagina=1,
                             pagina_fin=n if lt and n > 1 else None, empleado_id=e.id,
                             nombre_leido=e.nombre, cedula_leida=e.cedula, coincidencia=100)
 
-        # Recibos de varios años en un mismo PDF: cada año se queda solo con sus hojas
-        reparto = repartir_por_anio(STORAGE_DIR / lote.archivo, anios) if lote and len(anios) > 1 and lote.paginas > 1 else None
         if reparto:
             original, regs = STORAGE_DIR / lote.archivo, []
             for a in anios:
@@ -282,13 +305,13 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         lista = ", ".join(map(str, anios))
         detalle = "; ".join(f"{a}: " + (f"págs. {', '.join(str(i + 1) for i in reparto[a])}" if reparto[a] else "sin hojas en el PDF")
                             for a in anios) if reparto else ""
-        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {lista}{' con soporte PDF' if lote else ' (sin PDF)'}{f' repartido por año ({detalle})' if detalle else ''}", e.id)
+        registrar(db, u.usuario, clase, f"Registró {tipo_bono} {lista}{' con soporte PDF' if lote else ' (sin PDF)'}{' (años identificados en el PDF)' if identificar else ''}{f' repartido por año ({detalle})' if detalle else ''}", e.id)
         db.commit()
         if reparto:
             original.unlink(missing_ok=True)
-        return {"id": regs[0].id, "ids": [r.id for r in regs], "anios": anios,
+        return {"id": regs[0].id, "ids": [r.id for r in regs], "anios": anios, "identificados": identificar,
                 "reparto": {str(a): [i + 1 for i in reparto[a]] for a in anios} if reparto else None,
-                "sin_repartir": bool(lote and len(anios) > 1 and lote.paginas > 1 and not reparto)}
+                "sin_repartir": bool(lote and not identificar and len(anios) > 1 and lote.paginas > 1 and not reparto)}
 
     @router.delete("/{bono_id}")
     def borrar_bono(bono_id: int, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):

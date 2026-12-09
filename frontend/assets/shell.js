@@ -366,9 +366,9 @@
     const ov = App.drawer(acc ? 'Registrar documento de acciones' : 'Registrar bono individual', `<form id="bi" class="space-y-4">
       ${empId ? `<div class="bg-cg-10 p-3 text-sm"><span class="text-cg-60 text-xs block">Empleado</span>${esc(App.emp(empId).nombre)}</div>`
         : `<div><label class="block text-xs text-cg-70 mb-1">Empleado *</label><input id="bi-q" list="bi-l" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" placeholder="Escriba nombre o cédula…"/><datalist id="bi-l">${D.empleados.map(e => `<option value="${esc(e.nombre)} · ${esc(e.ci)}">`).join('')}</datalist></div>`}
-      <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">Año(s) *</label><input name="anio" value="${y}" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" placeholder="2019, 2021 o 2015-2018"/></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Año(s) *' : 'Año(s)'}</label><input name="anio" value="${acc ? y : ''}" ${acc ? 'required' : ''} class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm mono" placeholder="${acc ? '2019, 2021 o 2015-2018' : 'Vacío: se identifica en el PDF'}"/></div>
         ${acc ? `<div id="bi-fw"><label class="block text-xs text-cg-70 mb-1">Fecha</label><input name="fecha" type="date" class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm"/></div>` : ''}</div>
-      <p id="bi-an" class="text-[11px] text-cg-60 -mt-2">Si el mismo soporte cubre varios años, escríbalos todos: <span class="mono">2016, 2018</span> o <span class="mono">2015-2019</span>. Se registra uno por año y, si el PDF trae recibos de varios años, cada año se queda solo con sus hojas.</p>
+      <p id="bi-an" class="text-[11px] text-cg-60 -mt-2">Si el mismo soporte cubre varios años, escríbalos todos: <span class="mono">2016, 2018</span> o <span class="mono">2015-2019</span>. Se registra uno por año y, si el PDF trae recibos de varios años, cada año se queda solo con sus hojas.${acc ? '' : ' Si lo deja vacío, el sistema lee el PDF e identifica los años.'}</p>
       <div><label class="block text-xs text-cg-70 mb-1">${acc ? 'Tipo de documento' : 'Tipo de bono'} *</label><input name="tipo_bono" list="bi-t" required class="w-full h-10 px-3 bg-cg-10 border-b border-cg-50 text-sm" value="${esc(tipos[0])}"/><datalist id="bi-t">${tipos.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
       <div><label class="block text-xs text-cg-70 mb-1">Soporte en PDF (opcional)</label><input name="archivo" type="file" accept="application/pdf" class="w-full text-sm file:mr-3 file:h-9 file:px-3 file:border-0 file:bg-cg-20 file:text-sm"/><p class="text-[11px] text-cg-60 mt-1">Si el recibo solo está en físico, puede registrarse sin PDF y adjuntarlo luego.</p></div></form>`,
       `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="bi-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">${acc ? 'Guardar' : 'Guardar bono'}</button>`);
@@ -378,16 +378,18 @@
       const fm = ov.querySelector('#bi'); if (!fm.reportValidity()) return;
       let id = empId;
       if (!id) { const v = ov.querySelector('#bi-q').value; const e = D.empleados.find(x => `${x.nombre} · ${x.ci}` === v || x.ci === v.trim() || x.id === v.trim()); if (!e) { App.toast('Elija un empleado de la lista', 'wr'); return; } id = e.id; }
+      const sinAnio = !acc && !fm.anio.value.trim();
+      if (sinAnio && !fm.archivo.files.length) { App.toast('Escriba el año o suba el PDF para identificarlo', 'wr'); return; }
       const fd = new FormData(fm); fd.append('empleado_id', id);
       if (!fm.archivo.files.length) fd.delete('archivo');
       const ok = ov.querySelector('#bi-ok'), txt = ok.textContent;
-      if (fm.archivo.files.length && varios()) { ok.disabled = true; ok.textContent = 'Leyendo el PDF para repartirlo por año…'; }
+      if (fm.archivo.files.length && (varios() || sinAnio)) { ok.disabled = true; ok.textContent = sinAnio ? 'Leyendo el PDF para identificar los años…' : 'Leyendo el PDF para repartirlo por año…'; }
       try {
         const r = await App.api(`/api/${acc ? 'acciones' : 'bonos'}/individual`, { form: fd }), n = (r.anios || []).length;
         const reparto = r.reparto ? Object.entries(r.reparto).map(([a, ps]) => `${a}: ${ps.length ? (ps.length > 1 ? 'págs. ' : 'pág. ') + ps.join(', ') : 'sin hojas (queda sin PDF)'}`).join(' · ') : '';
         App.closeDrawer();
         App.toast(acc ? 'Documento de acciones registrado' : n > 1 ? 'Bonos registrados' : 'Bono registrado', r.sin_repartir ? 'wr' : 'ok',
-          r.sin_repartir ? `No se reconoció el año en las hojas: el PDF completo quedó en los ${n} años.` : `${App.emp(id).nombre}${n > 1 ? ` · ${n} años: ${r.anios.join(', ')}` : ''}${reparto ? ` · ${reparto}` : ''}`);
+          r.sin_repartir ? `No se reconoció el año en las hojas: el PDF completo quedó en los ${n} años.` : `${App.emp(id).nombre}${r.identificados ? ` · año${n > 1 ? 's' : ''} identificado${n > 1 ? 's' : ''} en el PDF: ${r.anios.join(', ')}` : n > 1 ? ` · ${n} años: ${r.anios.join(', ')}` : ''}${reparto ? ` · ${reparto}` : ''}`);
         if (onDone) onDone();
       } catch (e) { ok.disabled = false; ok.textContent = txt; }
     };

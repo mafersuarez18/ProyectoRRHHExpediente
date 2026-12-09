@@ -829,3 +829,37 @@ def test_pdf_de_bonos_de_varios_anios_se_reparte_por_anio(client, tmp_path):
         assert pdf_.status_code == 200 and len(PdfReader(__import__("io").BytesIO(pdf_.content)).pages) == hojas
     for b in nuevos.values():
         client.delete(f"/api/bonos/{b['id']}")
+
+
+def test_bono_sin_anio_se_identifica_en_el_pdf(client, tmp_path):
+    """Si no se escribe el año del bono, el sistema lo identifica leyendo el PDF (y reparte las hojas si hay varios)."""
+    from fpdf import FPDF
+
+    def hacer(nombre, paginas):
+        d = FPDF()
+        for lineas in paginas:
+            d.add_page(); d.set_font("Helvetica", size=12)
+            for l in lineas:
+                d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+        ruta = tmp_path / nombre
+        d.output(str(ruta))
+        return ruta
+
+    def subir(ruta, anio=""):
+        archivos = {"archivo": (ruta.name, open(ruta, "rb"), "application/pdf")} if ruta else None
+        return client.post("/api/bonos/individual", data={"empleado_id": "IBM-0511", "anio": anio, "tipo_bono": "Bono no salarial"}, files=archivos)
+
+    antes = {b["id"] for b in client.get("/api/empleados/IBM-0511/bonos").json()}
+    assert subir(None).status_code == 400  # sin año ni PDF no hay de dónde sacarlo
+    assert subir(hacer("vacio.pdf", [["RECIBO DE BONO NO SALARIAL", "sin fecha"]])).status_code == 400
+    r = subir(hacer("uno.pdf", [["RECIBO DE BONO NO SALARIAL", "Periodo 2022", "Fecha: 15/07/2022"], ["firma del trabajador"]]))
+    assert r.status_code == 201, r.text
+    assert r.json()["anios"] == [2022] and r.json()["identificados"] and r.json()["reparto"] is None
+    r = subir(hacer("varios.pdf", [["RECIBO DE BONO NO SALARIAL", "Periodo 2019"], ["continuacion"], ["RECIBO DE BONO NO SALARIAL", "Fecha: 10/08/2021"]]))
+    assert r.status_code == 201, r.text
+    assert r.json()["anios"] == [2019, 2021] and r.json()["reparto"] == {"2019": [1, 2], "2021": [3]}
+    nuevos = [b for b in client.get("/api/empleados/IBM-0511/bonos").json() if b["id"] not in antes]
+    assert sorted(b["anio"] for b in nuevos) == [2019, 2021, 2022] and all(b["tiene_archivo"] for b in nuevos)
+    assert subir(None, "").status_code == 400
+    for b in nuevos:
+        client.delete(f"/api/bonos/{b['id']}")
