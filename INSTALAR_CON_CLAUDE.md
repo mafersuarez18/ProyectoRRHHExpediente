@@ -11,7 +11,7 @@ Claude: tu objetivo es dejar el sistema funcionando en este equipo **exactamente
 - **Lectura de escritura a mano** (PyTorch CPU + transformers + el modelo local TrOCR), para los documentos llenados a mano (p. ej. lotes de acciones ESPP).
 - Verificación de tecnologías en verde: `backend\.venv\Scripts\python backend\tools\verificar_requisitos.py` termina en *"Todo lo necesario está instalado"*.
 - La revisión automática después de cada `git pull` activada (`git config core.hooksPath` = `backend/hooks`).
-- Las pruebas automáticas pasando (`72 passed` o más).
+- Las pruebas automáticas pasando (`73 passed` o más).
 - Un acceso directo **"Expedientes RRHH"** en el escritorio que abre el sistema y, si el servidor está apagado, lo enciende en segundo plano.
 - **Los datos**: lo que la persona elija en el paso 4 (normalmente, **los mismos datos del equipo original**, traídos con un respaldo).
 
@@ -153,7 +153,7 @@ Opciones del instalador:
 - `-SinPruebas`: no corre las pruebas.
 - `-SinAcceso`: no crea el acceso directo.
 
-La salida debe terminar en `==> Listo` y mostrar `72 passed` (o más) en las pruebas.
+La salida debe terminar en `==> Listo` y mostrar `73 passed` (o más) en las pruebas.
 
 ### 4. Datos: traer los del equipo original (para que quede igual)
 

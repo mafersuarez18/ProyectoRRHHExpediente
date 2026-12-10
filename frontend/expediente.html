@@ -96,7 +96,7 @@ App.ready(async D => {
       const barra = editar ? `<div class="flex justify-between items-center mb-3 anim"><span class="text-xs text-cg-70">${acc ? 'Los documentos de acciones llegan por la carga anual' : 'Los bonos llegan por la carga anual'} o se registran aquí uno a uno.</span><button data-add-bono="${clase}" class="h-9 px-4 bg-ib-60 hover:bg-ib-hover text-white text-sm flex items-center gap-2"><span class="ms text-[18px]">add</span>${acc ? 'Agregar documento' : 'Agregar bono'}</button></div>` : '';
       if (!ys.length) return barra + `<div class="bg-white p-10 text-center text-cg-60"><span class="ms text-[36px] block mb-2">${acc ? 'trending_up' : 'payments'}</span>No hay ${acc ? 'documentos de acciones' : 'bonos'} asociados a este empleado.</div>`;
       return `${barra}<div class="bg-white p-6"><ol class="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-px before:bg-cg-20 space-y-6">${ys.map(y => { const items = regs.filter(b => b.anio === y); return `<li class="relative anim"><span class="absolute -left-[22px] top-0.5 w-3 h-3 bg-ib-60 ring-4 ring-white"></span><div class="font-semibold mb-2">${y}</div>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.id}" data-clase="${clase}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3 relative group/b">${editar ? `<span data-del-bono="${b.id}" data-clase="${clase}" class="absolute top-1.5 right-1.5 p-0.5 text-cg-50 hover:text-er opacity-0 group-hover/b:opacity-100" title="Quitar este registro"><span class="ms text-[16px]">delete</span></span>` : ''}<div class="text-sm font-medium pr-5">${esc(b.tipo)}</div><div class="mono text-[11px] text-cg-60 mt-1">${acc ? App.fmt(b.fecha) : 'Año ' + b.anio}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">${b.tiene_archivo ? 'description' : 'inventory_2'}</span>${b.tiene_archivo ? esc(b.pag) : 'Sin PDF (físico)'}</div></button>`).join('')}</div></li>`; }).join('')}</ol></div>`;
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">${items.map(b => `<button data-bono="${b.id}" data-clase="${clase}" class="lift text-left bg-cg-10 hover:bg-cg-20 p-3 relative group/b">${editar ? `<span data-del-bono="${b.id}" data-clase="${clase}" class="absolute top-1.5 right-1.5 p-0.5 text-cg-50 hover:text-er opacity-0 group-hover/b:opacity-100" title="Quitar este registro"><span class="ms text-[16px]">delete</span></span><span data-anio-bono="${b.id}" data-clase="${clase}" data-a="${b.anio}" class="absolute top-1.5 right-7 p-0.5 text-cg-50 hover:text-ib-60 opacity-0 group-hover/b:opacity-100" title="Cambiar el año"><span class="ms text-[16px]">edit_calendar</span></span>` : ''}<div class="text-sm font-medium pr-5">${esc(b.tipo)}</div><div class="mono text-[11px] text-cg-60 mt-1">${acc ? App.fmt(b.fecha) : 'Año ' + b.anio}</div><div class="text-[11px] text-ib-60 mt-1 flex items-center gap-1"><span class="ms text-[13px]">${b.tiene_archivo ? 'description' : 'inventory_2'}</span>${b.tiene_archivo ? esc(b.pag) : 'Sin PDF (físico)'}</div></button>`).join('')}</div></li>`; }).join('')}</ol></div>`;
     };
 
   const P = {
@@ -321,6 +321,19 @@ App.ready(async D => {
     const vh = ev.target.closest('[data-vh]'); if (vh) { const d = docs.find(x => x.id === +vh.dataset.vh); App.openDoc(d, 'Contrato anterior', `${d.datos['Fecha de inicio'] || ''} – ${d.datos['Fecha de fin'] || ''}`); return; }
     const v = ev.target.closest('[data-ver]'); if (v) { const it = App.stats(e).items[+v.dataset.ver], d = docDe(it); App.openDoc(d, it.label, `${e.ci}${d && d.origen ? ' · ' + d.origen : ''}`); return; }
     const r = ev.target.closest('[data-rev]'); if (r) { revisar(docs.find(d => d.id === +r.dataset.rev)); return; }
+    const cab = ev.target.closest('[data-anio-bono]'); if (cab) {
+      ev.stopPropagation();
+      const acc = cab.dataset.clase === 'accion', api = `/api/${acc ? 'acciones' : 'bonos'}`;
+      const ov = App.drawer('Cambiar el año', `<p class="text-sm text-cg-70 mb-4">${acc ? 'Documento de acciones' : 'Bono'} registrado en <strong>${cab.dataset.a}</strong>. Escriba el año correcto: el registro (y su PDF, si es solo suyo) pasa a ese año.${acc ? ' Si tenía una fecha de otro año, se quita.' : ''}</p><label class="block text-xs text-cg-70 mb-1">Año correcto</label><input id="na" type="number" min="1950" max="${new Date().getFullYear()}" value="${cab.dataset.a}" class="w-32 h-10 px-3 bg-cg-10 border-b border-cg-50 mono"/>`,
+        `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cancelar</button><button id="na-ok" class="h-10 px-5 bg-ib-60 text-white text-sm">Cambiar año</button>`);
+      ov.querySelector('#na-ok').onclick = async () => {
+        const a = ov.querySelector('#na').value;
+        if (!/^\d{4}$/.test(a)) { App.toast('Escriba el año (aaaa)', 'wr'); return; }
+        try { await App.api(`${api}/${cab.dataset.anioBono}/anio`, { method: 'PUT', body: { anio: +a } }); } catch (err) { return; }
+        App.closeDrawer(); App.toast(`Pasado a ${a}`, 'ok'); tab = acc ? 'acciones' : 'bonos'; refrescar();
+      };
+      return;
+    }
     const db = ev.target.closest('[data-del-bono]'); if (db) {
       ev.stopPropagation();
       if (db.dataset.sure !== '1') { db.dataset.sure = '1'; db.classList.add('text-er', 'opacity-100'); App.toast('Clic otra vez en la papelera para quitarlo', 'wr'); return; }

@@ -863,3 +863,51 @@ def test_bono_sin_anio_se_identifica_en_el_pdf(client, tmp_path):
     assert subir(None, "").status_code == 400
     for b in nuevos:
         client.delete(f"/api/bonos/{b['id']}")
+
+
+def test_pdf_de_bonos_en_otro_anio_se_avisa_y_se_corrige(client, tmp_path):
+    """Un PDF subido en el año equivocado: se avisa, se pasa entero al año correcto y se puede eliminar (solo administrador)."""
+    from fpdf import FPDF
+    from app.config import STORAGE_DIR
+    ci = _emp(client, "IBM-0511")["ci"]
+    d = FPDF()
+    for n in range(3):
+        d.add_page(); d.set_font("Helvetica", size=12)
+        for l in ("RECIBO DE BONO NO SALARIAL", "Periodo 2021", f"Cedula: {ci}" if n == 0 else "Pagado el 15/12/2021"):
+            d.cell(0, 10, l, new_x="LMARGIN", new_y="NEXT")
+    ruta = tmp_path / "bonos_2021.pdf"
+    d.output(str(ruta))
+    antes = {b["id"] for b in client.get("/api/empleados/IBM-0511/bonos").json()}
+    r = client.post("/api/bonos/lotes", data={"anio": 2024, "tipo_bono": "Bono no salarial", "origen": "Digital"},
+                    files=[("archivos", ("bonos_2021.pdf", open(ruta, "rb"), "application/pdf"))])
+    lote = client.get(f"/api/bonos/lotes/{r.json()[0]['id']}").json()
+    assert lote["estado"] == "listo" and lote["anio"] == 2024 and lote["anio_leido"] == 2021
+    # «Es de 2024»: solo se descarta el aviso
+    assert client.put(f"/api/bonos/lotes/{lote['id']}/anio", json={"anio": 2024}).json()["anio_leido"] is None
+    # Pasar el PDF entero a 2021: sus registros y su archivo van a ese año
+    r = client.put(f"/api/bonos/lotes/{lote['id']}/anio", json={"anio": 2021})
+    assert r.status_code == 200 and r.json()["anio"] == 2021
+    del_lote = [b for b in client.get("/api/empleados/IBM-0511/bonos").json() if b["id"] not in antes]
+    assert del_lote and all(b["anio"] == 2021 and client.get(f"/api/bonos/{b['id']}/pdf").status_code == 200 for b in del_lote)
+    from app.db import SessionLocal
+    from app.models import LoteBono
+    with SessionLocal() as db:
+        archivo = db.get(LoteBono, lote["id"]).archivo
+    assert archivo.startswith("bonos/2021/") and (STORAGE_DIR / archivo).exists()
+    # Un registro suelto también cambia de año
+    b = del_lote[0]
+    assert client.put(f"/api/bonos/{b['id']}/anio", json={"anio": 2022}).status_code == 200
+    assert next(x for x in client.get("/api/empleados/IBM-0511/bonos").json() if x["id"] == b["id"])["anio"] == 2022
+    assert client.put(f"/api/bonos/{b['id']}/anio", json={"anio": 1800}).status_code == 400
+    # Eliminar el PDF completo: solo el administrador; el PDF va a descartados
+    client.post("/api/usuarios", json={"usuario": "rrhh_lotes", "nombre": "RRHH", "rol": "rrhh", "password": "Rrhh.12345"})
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    c.headers["Authorization"] = "Bearer " + c.post("/api/auth/login", json={"usuario": "rrhh_lotes", "password": "Rrhh.12345"}).json()["token"]
+    assert c.delete(f"/api/bonos/lotes/{lote['id']}").status_code == 403
+    r = client.delete(f"/api/bonos/lotes/{lote['id']}")
+    assert r.status_code == 200 and r.json()["registros"] >= 1
+    assert client.get(f"/api/bonos/lotes/{lote['id']}").status_code == 404
+    assert not (STORAGE_DIR / archivo).exists() and any((STORAGE_DIR / "descartados").glob(f"bonos_lote{lote['id']}_*"))
+    assert all(x["id"] != b["id"] for x in client.get("/api/empleados/IBM-0511/bonos").json())

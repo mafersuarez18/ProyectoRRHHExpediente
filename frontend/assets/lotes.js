@@ -5,7 +5,14 @@ const C = {
 }[document.body.dataset.page];
 App.ready(async D => {
   const $ = id => document.getElementById(id), esc = App.esc;
-  const editar = App.puedeEditar();
+  const editar = App.puedeEditar(), admin = D.usuario.rol === 'admin';
+  /* Aviso: las hojas del PDF parecen de otro año que el elegido al subirlo */
+  const avisoAnio = l => l.anio_leido ? `<div class="bg-wr-bg text-wr-tx text-xs p-2 flex flex-wrap items-center gap-2"><span class="ms text-[16px]">warning</span><span class="flex-1 min-w-[180px]">Se subió en <strong>${l.anio}</strong>, pero las hojas parecen de <strong>${l.anio_leido}</strong>.</span>${editar ? `<button data-anio-lote="${l.id}" data-a="${l.anio_leido}" class="h-7 px-2 bg-wr-tx text-white font-semibold">Pasar a ${l.anio_leido}</button><button data-anio-lote="${l.id}" data-a="${l.anio}" class="h-7 px-2 bg-white/60 hover:bg-white font-semibold">Es de ${l.anio}</button>` : ''}</div>` : '';
+  const cambiarAnioLote = async (id, a) => {
+    const l = await App.api(`${C.api}/lotes/${id}/anio`, { method: 'PUT', body: { anio: +a } });
+    await cargarDatos(); kpis(); show(actual);
+    return l;
+  };
   if (!editar) { $('cargar').hidden = true; $('indiv').hidden = true; }
   let anios = [], sin = [];
   const cargarDatos = async () => { [anios, sin] = await Promise.all([App.api(C.api + '/anios'), App.api(C.api + '/sin-asignar')]); };
@@ -55,11 +62,26 @@ App.ready(async D => {
     const d = await App.api(C.api + '/anios/' + y);
     const ov = App.drawer(`${C.Plural} ${y}`, `<div class="text-sm text-cg-70 mb-4">${b.docs} documentos · ${b.registros} registros · origen: ${esc(b.origen)}</div>
       <table class="w-full text-sm"><thead><tr class="bg-cg-10 text-[11px] uppercase h-9 text-left"><th class="px-3">${C.tipo}</th><th class="px-3 text-right">Registros</th></tr></thead><tbody class="divide-y divide-cg-20">${Object.entries(d.por_tipo).map(r => `<tr><td class="px-3 py-2.5">${esc(r[0])}</td><td class="px-3 text-right mono">${r[1]}</td></tr>`).join('') || '<tr><td colspan="2" class="px-3 py-4 text-cg-60">Sin registros.</td></tr>'}</tbody></table>
-      <h3 class="font-semibold text-sm mt-6 mb-2">Documentos fuente</h3><div class="space-y-2">${d.lotes.map(l => `<div class="flex items-center gap-3 bg-cg-10 p-2"><span class="ms text-er">picture_as_pdf</span><span class="text-sm flex-1">${esc(l.nombre_archivo)} <span class="text-xs text-cg-60">· ${esc(l.tipo_bono)}</span></span><span class="mono text-xs text-cg-60">${l.paginas ? l.paginas + ' págs' : 'sin archivo'}</span>${l.tiene_archivo ? `<button data-lote="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Ver PDF"><span class="ms text-[18px]">visibility</span></button>${editar ? `<button data-releer="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Volver a leer (lo ya asignado no se toca)"><span class="ms text-[18px]">refresh</span></button>` : ''}` : ''}</div><div data-prog="${l.id}" class="hidden px-2 pb-2 -mt-1 bg-cg-10"><div class="flex justify-between text-[11px] text-cg-70 mb-1"><span>Leyendo páginas (también lo escrito a mano)…</span><span data-pp class="mono">0%</span></div><div class="h-1.5 bg-white"><div data-pb class="h-full bg-ib-60" style="width:0;transition:width .2s"></div></div></div>`).join('') || '<p class="text-sm text-cg-60">No hay documentos cargados.</p>'}</div>
+      <h3 class="font-semibold text-sm mt-6 mb-2">Documentos fuente</h3><div class="space-y-2">${d.lotes.map(l => `<div class="flex items-center gap-3 bg-cg-10 p-2"><span class="ms text-er">picture_as_pdf</span><span class="text-sm flex-1">${esc(l.nombre_archivo)} <span class="text-xs text-cg-60">· ${esc(l.tipo_bono)}</span></span><span class="mono text-xs text-cg-60">${l.paginas ? l.paginas + ' págs' : 'sin archivo'}</span>${l.tiene_archivo ? `<button data-lote="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Ver PDF"><span class="ms text-[18px]">visibility</span></button>${editar ? `<button data-releer="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Volver a leer (lo ya asignado no se toca)"><span class="ms text-[18px]">refresh</span></button>` : ''}` : ''}${editar ? `<button data-cam="${l.id}" class="p-1 text-ib-60 hover:bg-cg-20" title="Cambiar el año de este PDF (con todos sus registros)"><span class="ms text-[18px]">edit_calendar</span></button>` : ''}${admin ? `<button data-borrar-lote="${l.id}" class="p-1 text-er hover:bg-cg-20" title="Eliminar este PDF y todos sus registros"><span class="ms text-[18px]">delete</span></button>` : ''}</div>${avisoAnio(l)}<div data-cam-box="${l.id}" hidden class="bg-cg-10 px-2 pb-2 -mt-1 flex flex-wrap items-center gap-2 text-xs"><label class="text-cg-70">Pasar todo este PDF al año</label><input type="number" min="1950" max="${new Date().getFullYear()}" value="${l.anio_leido || l.anio}" class="w-20 h-8 px-2 bg-white border-b border-cg-50 mono"/><button data-cam-ok="${l.id}" class="h-8 px-3 bg-ib-60 text-white font-semibold">Cambiar año</button></div><div data-prog="${l.id}" class="hidden px-2 pb-2 -mt-1 bg-cg-10"><div class="flex justify-between text-[11px] text-cg-70 mb-1"><span>Leyendo páginas (también lo escrito a mano)…</span><span data-pp class="mono">0%</span></div><div class="h-1.5 bg-white"><div data-pb class="h-full bg-ib-60" style="width:0;transition:width .2s"></div></div></div>`).join('') || '<p class="text-sm text-cg-60">No hay documentos cargados.</p>'}</div>
       ${editar ? `<div class="mt-6 flex items-center gap-2"><label class="text-xs text-cg-70">Origen del año:</label><select id="org" class="h-9 px-2 bg-cg-10 text-sm">${['Digital', 'Físico digitalizado', 'Físico pendiente', 'En curso'].map(o => `<option ${o === b.origen ? 'selected' : ''}>${o}</option>`).join('')}</select></div>` : ''}`,
       editar ? `<button data-close class="h-10 px-4 bg-cg-20 text-sm">Cerrar</button><button id="mas" class="h-10 px-5 bg-ib-60 text-white text-sm">Cargar más PDF de ${y}</button>` : '');
     ov.addEventListener('click', async ev => {
       const l = ev.target.closest('[data-lote]'); if (l) App.openDoc(null, `${C.Plural} ${y}`, '', App.url(`${C.api}/lotes/${l.dataset.lote}/pdf`));
+      const cam = ev.target.closest('[data-cam]'); if (cam) { const bx = ov.querySelector(`[data-cam-box="${cam.dataset.cam}"]`); bx.hidden = !bx.hidden; return; }
+      const al = ev.target.closest('[data-anio-lote]'), co = ev.target.closest('[data-cam-ok]');
+      if (al || co) {
+        const id = al ? al.dataset.anioLote : co.dataset.camOk, a = al ? al.dataset.a : ov.querySelector(`[data-cam-box="${id}"] input`).value;
+        if (!/^\d{4}$/.test(a)) { App.toast('Escriba el año (aaaa)', 'wr'); return; }
+        try { await cambiarAnioLote(id, a); } catch (err) { return; }
+        App.closeDrawer();
+        App.toast(+a === y ? 'Aviso descartado' : `PDF pasado a ${a}`, 'ok', +a === y ? `El PDF se queda en ${y}.` : `Todos sus registros quedaron en ${a}.`);
+        return;
+      }
+      const bl = ev.target.closest('[data-borrar-lote]'); if (bl) {
+        if (!bl.dataset.seguro) { bl.dataset.seguro = 1; bl.innerHTML = '<span class="text-xs font-semibold px-1">¿Eliminar? Clic otra vez</span>'; bl.classList.add('bg-er-bg'); return; }
+        try { const r = await App.api(`${C.api}/lotes/${bl.dataset.borrarLote}`, { method: 'DELETE' }); App.closeDrawer(); App.toast('PDF eliminado', 'info', `Se quitaron ${r.registros} registros. El PDF quedó en la carpeta de descartados.`); await cargarDatos(); kpis(); show(actual); } catch (err) {}
+        return;
+      }
       const r = ev.target.closest('[data-releer]'); if (r) {
         r.disabled = true;
         let lote;
@@ -124,7 +146,15 @@ App.ready(async D => {
       const nuevosSin = sin.length - antesSin;
       ov.querySelector('#br').innerHTML = err ? `<div class="bg-er-bg text-er-tx p-4 text-sm">Error en ${esc(err.nombre_archivo)}: ${esc(err.error)}</div>`
         : `<div class="pop bg-ok-bg text-ok-tx p-4 flex gap-3"><span class="ms fill">task_alt</span><div class="text-sm"><strong>${C.Plural} ${y}: PDF procesados.</strong><br/>${total} páginas leídas · ${nuevosSin} enviadas a "Sin asignar".</div></div>`;
-      if (!err) App.toast(`${C.Plural} ${y}: PDF procesados`, 'ok', `${nuevosSin} registros por asignar`);
+      const otros = lotes.filter(l => l.anio_leido);
+      if (otros.length) {
+        ov.querySelector('#br').insertAdjacentHTML('beforeend', `<div class="pop mt-3 bg-wr-bg text-wr-tx p-4 space-y-2"><div class="font-semibold flex items-center gap-2"><span class="ms">warning</span>Revise el año</div>${otros.map(l => `<div class="text-sm"><strong>${esc(l.nombre_archivo)}</strong>: usted eligió ${l.anio}, pero las hojas parecen de <strong>${l.anio_leido}</strong>.<div class="flex gap-2 mt-1.5"><button data-fix="${l.id}" data-a="${l.anio_leido}" class="h-8 px-3 bg-wr-tx text-white text-xs font-semibold">Pasar a ${l.anio_leido}</button><button data-fix="${l.id}" data-a="${l.anio}" class="h-8 px-3 bg-white/60 hover:bg-white text-xs font-semibold">Es de ${l.anio}</button></div></div>`).join('')}</div>`);
+        ov.querySelectorAll('[data-fix]').forEach(b => b.onclick = async () => {
+          try { await cambiarAnioLote(b.dataset.fix, b.dataset.a); } catch (e) { return; }
+          b.parentElement.innerHTML = `<span class="text-xs font-semibold">Queda en ${b.dataset.a}.</span>`;
+        });
+      }
+      if (!err) App.toast(`${C.Plural} ${y}: PDF procesados`, otros.length ? 'wr' : 'ok', otros.length ? 'Revise el año: las hojas parecen de otro año' : `${nuevosSin} registros por asignar`);
     };
   };
   const nuevos = () => sin.filter(s => s.nuevo && s.propuesta);

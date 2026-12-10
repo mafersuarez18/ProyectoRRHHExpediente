@@ -133,6 +133,7 @@ class LoteBono(Base):
     procesadas: Mapped[int] = mapped_column(Integer, default=0)
     estado: Mapped[str] = mapped_column(String(20), default="procesando")  # procesando | listo | error
     error: Mapped[str] = mapped_column(Text, default="")
+    anio_leido: Mapped[int | None] = mapped_column(Integer, nullable=True)  # año que más aparece en las hojas, si no es el elegido
     creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
@@ -176,6 +177,7 @@ class LoteAccion(Base):
     procesadas: Mapped[int] = mapped_column(Integer, default=0)
     estado: Mapped[str] = mapped_column(String(20), default="procesando")
     error: Mapped[str] = mapped_column(Text, default="")
+    anio_leido: Mapped[int | None] = mapped_column(Integer, nullable=True)
     creado: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 

@@ -45,6 +45,8 @@ def crear_tablas():
 COLUMNAS_NUEVAS = {
     "bonos": {"pagina_fin": "INTEGER", "codigo_leido": "VARCHAR(30)", "datos": "JSON"},
     "acciones": {"pagina_fin": "INTEGER", "codigo_leido": "VARCHAR(30)", "datos": "JSON"},
+    "lotes_bono": {"anio_leido": "INTEGER"},
+    "lotes_accion": {"anio_leido": "INTEGER"},
 }
 
 

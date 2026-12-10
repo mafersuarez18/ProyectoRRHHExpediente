@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import STORAGE_DIR
 from ..db import get_db
 from ..models import Accion, Ajuste, AnioAccion, AnioBono, Bono, Empleado, LoteAccion, LoteBono, Usuario
-from ..security import puede_editar, registrar, usuario_actual
+from ..security import puede_editar, registrar, solo_admin, usuario_actual
 from ..services import pdf
 from ..services import hojas
 from ..services.bonos import procesar_lote, repartir_por_anio, unir_contiguos
@@ -61,7 +61,29 @@ class AnioPatch(BaseModel):
 def lote_dict(l: LoteBono) -> dict:
     return {"id": l.id, "anio": l.anio, "tipo_bono": l.tipo_bono, "nombre_archivo": l.nombre_archivo, "paginas": l.paginas,
             "procesadas": l.procesadas, "estado": l.estado, "error": l.error, "tiene_archivo": bool(l.archivo),
-            "creado": l.creado.isoformat() if l.creado else None}
+            "anio_leido": l.anio_leido, "creado": l.creado.isoformat() if l.creado else None}
+
+
+class CambioAnio(BaseModel):
+    anio: int
+
+
+def _mover_archivo_lote(carpeta: str, lote, anio: int) -> None:
+    """Pasa el PDF del lote a la carpeta del año nuevo."""
+    if not lote.archivo:
+        return
+    origen = STORAGE_DIR / lote.archivo
+    ruta = Path(carpeta) / str(anio) / Path(lote.archivo).name
+    if origen.exists() and ruta != Path(lote.archivo):
+        (STORAGE_DIR / ruta).parent.mkdir(parents=True, exist_ok=True)
+        origen.replace(STORAGE_DIR / ruta)
+    lote.archivo = ruta.as_posix()
+
+
+def _poner_anio(r, anio: int) -> None:
+    r.anio = anio
+    if r.fecha and r.fecha.year != anio:  # una fecha de otro año ya no sirve
+        r.fecha = None
 
 
 class Asignacion(BaseModel):
@@ -323,6 +345,67 @@ def crear_router(carpeta: str, clase: str, titulo: str, Anio, Lote, Registro) ->
         db.delete(b)
         db.commit()
         return {"ok": True}
+
+    @router.put("/{bono_id}/anio")
+    def cambiar_anio_registro(bono_id: int, body: CambioAnio, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        """Corrige el año de un registro. Si su PDF es solo suyo (subido individual), el PDF pasa también a ese año."""
+        _anio_valido(body.anio)
+        b = db.get(Registro, bono_id)
+        if not b:
+            raise HTTPException(404, "Registro no encontrado")
+        viejo = b.anio
+        if viejo == body.anio:
+            return {"ok": True}
+        _poner_anio(b, body.anio)
+        if b.lote and db.query(Registro).filter(Registro.lote_id == b.lote_id).count() == 1:
+            b.lote.anio, b.lote.anio_leido = body.anio, None
+            _mover_archivo_lote(carpeta, b.lote, body.anio)
+        registrar(db, u.usuario, clase, f"Cambió el año de {b.tipo}: {viejo} → {body.anio}", b.empleado_id)
+        db.commit()
+        return {"ok": True}
+
+    @router.put("/lotes/{lote_id}/anio")
+    def cambiar_anio_lote(lote_id: int, body: CambioAnio, db: Session = Depends(get_db), u: Usuario = Depends(puede_editar)):
+        """Corrige el año de un PDF completo (p. ej. subido en el año equivocado): todos sus registros pasan al año nuevo.
+        Con el mismo año, solo se descarta el aviso de que las hojas parecían de otro año."""
+        _anio_valido(body.anio)
+        l = db.get(Lote, lote_id)
+        if not l:
+            raise HTTPException(404, "PDF no encontrado")
+        if l.estado == "procesando":
+            raise HTTPException(409, "El PDF todavía se está leyendo: espere a que termine")
+        viejo, l.anio_leido = l.anio, None
+        if viejo != body.anio:
+            regs = db.query(Registro).filter(Registro.lote_id == l.id).all()
+            for r in regs:
+                _poner_anio(r, body.anio)
+            l.anio = body.anio
+            _mover_archivo_lote(carpeta, l, body.anio)
+            if not db.get(Anio, body.anio):
+                db.add(Anio(anio=body.anio, origen=(db.get(Anio, viejo).origen if db.get(Anio, viejo) else "Digital")))
+            registrar(db, u.usuario, clase, f"Cambió el año de {l.nombre_archivo}: {viejo} → {body.anio} ({len(regs)} registros)")
+        db.commit()
+        return lote_dict(l)
+
+    @router.delete("/lotes/{lote_id}")
+    def borrar_lote(lote_id: int, db: Session = Depends(get_db), u: Usuario = Depends(solo_admin)):
+        """Elimina un PDF completo y todos sus registros (p. ej. subido por error). El PDF va a la carpeta de descartados."""
+        l = db.get(Lote, lote_id)
+        if not l:
+            raise HTTPException(404, "PDF no encontrado")
+        if l.estado == "procesando":
+            raise HTTPException(409, "El PDF todavía se está leyendo: espere a que termine")
+        n = db.query(Registro).filter(Registro.lote_id == l.id).delete(synchronize_session=False)
+        origen = STORAGE_DIR / l.archivo if l.archivo else None
+        nombre, anio = l.nombre_archivo, l.anio
+        db.delete(l)
+        registrar(db, u.usuario, clase, f"Eliminó el PDF {nombre} de {anio} y sus {n} registros")
+        db.commit()
+        if origen and origen.exists():
+            destino = STORAGE_DIR / "descartados" / f"{carpeta}_lote{lote_id}_{origen.name}"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            origen.replace(destino)
+        return {"ok": True, "registros": n}
 
     @router.post("/lotes", status_code=201)
     async def subir_lote(background: BackgroundTasks, anio: int = Form(...), tipo_bono: str = Form(...), origen: str = Form("Digital"),

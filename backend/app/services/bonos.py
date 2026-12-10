@@ -50,6 +50,26 @@ def repartir_por_anio(ruta, anios: list[int] | None = None, desde: int | None = 
         actual = a if a is not None else actual
         reparto[actual].append(i)
     return {a: p for a, p in reparto.items() if p} if detectar else reparto
+
+
+def anio_de_hojas(textos: list[str]) -> int | None:
+    """El año al que pertenecen la mayoría de las hojas (por hoja gana el año que más se nombra; si empatan, el más reciente)."""
+    from collections import Counter
+    from datetime import date
+    hoy, votos = date.today().year, Counter()
+    for t in textos:
+        cuenta = Counter(int(m.group(1)) for m in RE_ANIO.finditer(t or "") if 1990 <= int(m.group(1)) <= hoy + 1)
+        if cuenta:
+            votos[max(cuenta, key=lambda a: (cuenta[a], a))] += 1
+    return max(votos, key=lambda a: (votos[a], a)) if votos else None
+
+
+def revisar_anio(lote, textos: list[str]) -> None:
+    """Si las hojas parecen de otro año que el elegido al subir el PDF, lo anota para avisar."""
+    leido = anio_de_hojas(textos)
+    lote.anio_leido = leido if leido and leido != lote.anio else None
+
+
 RE_CI_DUDOSA = re.compile(r"\b[VE]\s*[-.]?\s*[\dOo?]{1,2}\.?[\dOo?]{3}\.?[\dOo?]{2,3}\??", re.I)
 
 
@@ -134,7 +154,7 @@ def buscar_empleado(empleados: list[Empleado], ident: dict) -> tuple[Empleado | 
     return None, None, 0
 
 
-def _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas: set[int]) -> None:
+def _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas: set[int], textos: list[str]) -> None:
     """Hojas escaneadas (muchas veces escritas a mano): se agrupan las páginas por persona y se resuelve quién es."""
     # Lo leído de cada página se guarda: al volver a leer el lote (p. ej. tras ajustar la lógica) no se repite el OCR
     import json
@@ -144,10 +164,11 @@ def _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas: set[int
     for i, imagen, texto in (pdf.imagenes_paginas(ruta) if len(leidas) < lote.paginas else ((i, None, "") for i in range(lote.paginas))):
         if i + 1 not in leidas:
             info = hojas.analizar(imagen, texto)
-            info.pop("texto", None)
+            info["anios"] = " ".join(RE_ANIO.findall(info.pop("texto", None) or texto or ""))
             leidas[i + 1] = info
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps(leidas, ensure_ascii=False), encoding="utf-8")
+        textos.append(leidas[i + 1].get("anios", ""))
         if i + 1 not in ocupadas:
             paginas.append((i + 1, leidas[i + 1]))
         avance(i + 1)
@@ -208,14 +229,17 @@ def procesar_lote(lote_id: int, clase: str = "bono") -> None:
             lote.procesadas = n
             db.commit()
 
+        textos: list[str] = []
         if pdf.ocr_disponible() and _escaneado(ruta):
-            _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas)
+            _por_personas(db, lote, Registro, ruta, empleados, avance, ocupadas, textos)
+            revisar_anio(lote, textos)
             unir_contiguos(db)
             lote.estado = "listo"
             db.commit()
             return
 
         for p in pdf.texto_paginas(ruta, avance):
+            textos.append(p["texto"])
             if p["indice"] + 1 in ocupadas:
                 continue
             n = p["indice"] + 1
@@ -231,6 +255,7 @@ def procesar_lote(lote_id: int, clase: str = "bono") -> None:
             else:
                 db.add(Registro(lote_id=lote.id, anio=lote.anio, tipo=lote.tipo_bono, pagina=n, **sugerir(p["texto"], empleados)))
         db.flush()
+        revisar_anio(lote, textos)
         unir_contiguos(db)
         lote.estado = "listo"
         db.commit()
